@@ -172,6 +172,9 @@ function fakeElement(tag = "div") {
 function loadIsland({ reduced = false } = {}) {
   const vm = require("node:vm");
   const ids = {
+    island: fakeElement("div"),
+    top: fakeElement("button"),
+    tabs: fakeElement("nav"),
     orb: fakeElement("canvas"),
     panel: fakeElement("section"),
     message: fakeElement("p"),
@@ -308,7 +311,7 @@ test("a panel that hides under the pointer lets clicks through again", () => {
   island.update({ widgets: snapshot({ focus: "reminders" }) });
   assert.equal(panel.hidden, false);
   assert.match(island.ids.widget.text(), /No reminders/);
-  panel.fire("mouseenter");
+  island.ids.island.fire("mouseenter");
   assert.deepEqual(island.sent.at(-1), { type: "pointer", inside: true });
   // The panel waits while the pointer is on it...
   island.advance(60000);
@@ -319,8 +322,8 @@ test("a panel that hides under the pointer lets clicks through again", () => {
   assert.deepEqual(island.sent.at(-1), { type: "pointer", inside: false });
   // After leaving, the auto-hide also hands clicks back.
   island.update({ widgets: snapshot({ message: "Hi" }) });
-  panel.fire("mouseenter");
-  panel.fire("mouseleave");
+  island.ids.island.fire("mouseenter");
+  island.ids.island.fire("mouseleave");
   island.advance(7000);
   assert.equal(panel.hidden, true);
   assert.deepEqual(island.sent.at(-1), { type: "pointer", inside: false });
@@ -352,8 +355,8 @@ test("a timer alert pulses and chimes once, and its × dismisses it", () => {
   });
   island.update({ widgets: done });
   const { panel } = island.ids;
-  assert.equal(panel.classList.contains("ring"), true);
-  assert.equal(panel.classList.contains("alert"), true);
+  assert.equal(island.ids.island.classList.contains("ring"), true);
+  assert.equal(island.ids.island.classList.contains("alert"), true);
   assert.ok(island.tones.length > 0, "a chime played");
   const tones = island.tones.length;
   island.update({ widgets: done }); // the same alert again
@@ -411,4 +414,41 @@ test("the sphere draws, then a reduced-motion sphere stops moving", () => {
       island.frames.shift()((t += 16));
     assert.equal(island.frames.length, 0, "back to the S, the loop parks");
   }
+});
+
+test("a click opens the notch into tabs, and it closes after the pointer leaves", () => {
+  const island = loadIsland();
+  const { panel, top, tabs, widget } = island.ids;
+  const shape = island.ids.island;
+  assert.equal(shape.style.width, "136px", "compact: just the S");
+  top.fire("click");
+  assert.equal(panel.hidden, false);
+  assert.equal(tabs.hidden, false);
+  assert.equal(shape.classList.contains("open"), true);
+  assert.equal(shape.style.width, "320px");
+  assert.match(widget.text(), /Nothing playing/);
+  const timersTab = tabs.find((e) => e.text?.() === " Timers");
+  timersTab.fire("click");
+  assert.match(widget.text(), /No timers/);
+  // Leaving closes it a moment later, and clicks pass through again.
+  shape.fire("mouseenter");
+  shape.fire("mouseleave");
+  island.advance(1300);
+  assert.equal(panel.hidden, true);
+  assert.equal(shape.style.width, "136px");
+  assert.deepEqual(island.sent.at(-1), { type: "pointer", inside: false });
+  // Something the assistant did replaces the tabs.
+  top.fire("click");
+  island.update({ widgets: snapshot({ focus: "reminders" }) });
+  assert.equal(tabs.hidden, true);
+  assert.match(widget.text(), /No reminders/);
+});
+
+test("talking grows the notch to fit the sphere", () => {
+  const island = loadIsland();
+  island.update({ state: "listening" });
+  assert.equal(island.ids.island.classList.contains("talk"), true);
+  assert.equal(island.ids.island.style.width, "190px");
+  island.update({ state: "idle" });
+  assert.equal(island.ids.island.style.width, "136px");
 });

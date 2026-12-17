@@ -10,14 +10,19 @@
     <title>SidPilot island</title>
   </head>
   <body>
-    <canvas id="orb" width="140" height="100" aria-hidden="true"></canvas>
-    <section id="panel" hidden aria-live="polite">
-      <div id="head">
-        <p id="message"></p>
-        <button id="dismiss" class="x" hidden aria-label="Dismiss">×</button>
-      </div>
-      <div id="widget"></div>
-    </section>
+    <div id="island">
+      <button id="top" aria-label="Open the island" aria-expanded="false">
+        <canvas id="orb" width="140" height="100" aria-hidden="true"></canvas>
+      </button>
+      <section id="panel" hidden aria-live="polite">
+        <div id="head">
+          <p id="message"></p>
+          <button id="dismiss" class="x" hidden aria-label="Dismiss">×</button>
+        </div>
+        <nav id="tabs" hidden></nav>
+        <div id="widget"></div>
+      </section>
+    </div>
     <script src="island.js"></script>
   </body>
 </html>

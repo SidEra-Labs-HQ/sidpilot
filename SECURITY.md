@@ -59,7 +59,8 @@ Use [trusted local servers](docs/local.md). Disable Ollama cloud features and St
 - **Now playing** runs a fixed, read-only PowerShell script every 5 seconds to read Windows' media controls. No request or model text is passed to it.
 - **Push-to-talk:** while SidPilot runs, it checks whether Right Alt is held. Holding it starts the microphone the same way as the mic button; a tap under a quarter second does nothing.
 - **Stored values:** lists, timers and reminders are kept in `island.json` in Electron's user data directory, in plain text. Keep secrets out of them. Set `"island": false` in `preferences.json` to turn the island, the assistant and push-to-talk off.
-- The island window can't be focused, ignores the mouse except over its own panel, and is hidden from screenshots, so SidPilot never sends its own island to a model.
+- **The small model process:** when `SIDPILOT_LLAMA_SERVER` and `SIDPILOT_SMALL_GGUF` (or `server` and `file` in `small-model.json` in the user data directory) name an existing `llama-server` executable and `.gguf` file, SidPilot starts that server on `127.0.0.1` only, without a shell, and stops it when it quits. Nothing is downloaded. A server already answering on the port is used and left running.
+- The island window can't be focused, ignores the mouse except over its own black notch and panel, and is hidden from screenshots, so SidPilot never sends its own island to a model.
 
 ### While Gemini Live is listening
 

@@ -13,7 +13,7 @@ const { nowPlaying } = require("./assistant/now-playing");
 
 const RIGHT_ALT = 0xa5;
 const width = 340;
-const height = 330;
+const height = 360;
 
 function launchExe(exe) {
   return new Promise((resolve, reject) => {
@@ -221,8 +221,10 @@ function start({
       }
     }, 30);
 
-  // Warm the small model so the first request is quick.
-  brain.rewrite("open calculator").catch(() => {});
+  // Warm the small model, once it is up, so the first request is quick.
+  Promise.resolve(smallModel.ready)
+    .then((up) => up !== false && !disposed && brain.rewrite("open calculator"))
+    .catch(() => {});
 
   let busy = null;
   return {

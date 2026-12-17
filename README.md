@@ -110,7 +110,7 @@ Say or type "Hey SidPilot" or "Sid Pilot" before a command if you like; it's ign
 
 ## The island
 
-On Windows a small SidEra **S** sits at the top centre of the screen. **Hold Right Alt and talk**; let go when you're done. While you talk, the S opens into a breathing sphere.
+On Windows a small black notch with the SidEra **S** hangs from the top centre of the screen. **Click it** to open it: the time, music, timers, lists and reminders, all inside the notch. It closes when the pointer leaves. **Hold Right Alt and talk**; let go when you're done. While you talk, the notch grows and the S opens into a breathing sphere.
 
 Everyday requests are answered in the island itself, in about a millisecond and without opening another app:
 
@@ -124,11 +124,14 @@ Everyday requests are answered in the island itself, in about a millisecond and 
 | `open spotify` · `open youtube` · `find my resume` | Apps, sites and files. |
 | `research the best budget laptops for students` | A cited summary written by the local model. |
 
-Rules handle the usual wording. Other phrasings go to a small local model (Qwen3.5-2B, about 1.2 GB) on `http://127.0.0.1:8092/v1`, which maps them to the same commands in about 1–2 seconds on a laptop CPU. Anything about the screen ("click the blue button") goes to your normal connection. To run the small model:
+Rules handle the usual wording. Other phrasings go to a small local model (Qwen3.5-2B, about 1.2 GB) on `http://127.0.0.1:8092/v1`, which maps them to the same commands in about 1–2 seconds on a laptop CPU. Anything about the screen ("click the blue button") goes to your normal connection. SidPilot starts the small model itself when you tell it where [llama.cpp](https://github.com/ggml-org/llama.cpp)'s `llama-server` and the model file are, and stops it on quit:
 
 ```powershell
-llama-server -m Qwen3.5-2B-Q4_K_M.gguf --host 127.0.0.1 --port 8092 -c 4096 --jinja
+setx SIDPILOT_LLAMA_SERVER "C:\path\to\llama-server.exe"
+setx SIDPILOT_SMALL_GGUF "C:\path\to\Qwen3.5-2B-Q4_K_M.gguf"
 ```
+
+Or put `{ "server": "…", "file": "…" }` in `small-model.json` in SidPilot's user data folder. Without either, the rules still answer the usual wording.
 
 Grade it on 50 everyday requests with `node scripts/eval-daily.js --small` (add `--research` for one live research task).
 

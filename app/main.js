@@ -44,6 +44,7 @@ const {
 const { LocalCommands, folders, programs, validate } = require("./commands");
 const { windowsApps, openWindowsApp } = require("./windows-apps");
 const islandMain = require("./island-main");
+const smallModel = require("./small-model");
 const Live = require("./realtime");
 const { Gemini } = require("./gemini");
 const LocalVision = require("./local-vision");
@@ -185,6 +186,7 @@ let config = {},
   startedAtLogin = false;
 // The island and fast assistant (Windows): lists, timers, music, apps.
 let island = null;
+let smallServer = null;
 const ui = (name, data) =>
   bar && !bar.isDestroyed() && bar.webContents.send("ui", name, data);
 const status = (text) => ui("status", text);
@@ -1490,6 +1492,8 @@ function windowFor(file, options) {
 function cleanup() {
   island?.dispose();
   island = null;
+  smallServer?.stop();
+  smallServer = null;
   numbers.clear();
   guard.reset();
   epoch++;
@@ -1599,6 +1603,10 @@ else
     bar.setBounds(layout.place(primary().workArea, null, compact.height));
     if (process.platform === "win32" && config.island !== false)
       try {
+        // The small local model for quick requests, if one is set up.
+        smallServer = process.env.SIDPILOT_SMALL_BASE_URL
+          ? null
+          : smallModel.start({ userData: app.getPath("userData") });
         island = islandMain.start({
           electron: { BrowserWindow, ipcMain, shell, app },
           driver,
@@ -1607,6 +1615,9 @@ else
           openWindowsApp,
           windowsApps,
           onPushToTalk: pushToTalk,
+          smallModel: smallServer
+            ? { baseUrl: smallServer.baseUrl, ready: smallServer.ready }
+            : {},
         });
       } catch (e) {
         // The island is optional; the bar keeps working without it.

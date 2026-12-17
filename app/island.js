@@ -1,6 +1,7 @@
-// The island: the SidEra S at the top centre of the screen. While you talk
-// it unfolds into a breathing sphere of points; small widgets (lists,
-// timers, reminders, music, research) open in a panel underneath it.
+// The island: a black notch at the top centre of the screen holding the
+// SidEra S. While you talk it grows and the S unfolds into a breathing
+// sphere of points; a click, or something to show (lists, timers,
+// reminders, music, research), opens it into a panel.
 // Design follows SidEra's island renderer: points sampled from the logo
 // fly out to a rotating Fibonacci sphere, driven by springs.
 //
@@ -18,9 +19,12 @@ const W = 280;
 const H = 200;
 const CSS_W = 140;
 const CSS_H = 100;
+const islandEl = document.getElementById("island");
+const topEl = document.getElementById("top");
 const panel = document.getElementById("panel");
 const messageEl = document.getElementById("message");
 const dismissEl = document.getElementById("dismiss");
+const tabsEl = document.getElementById("tabs");
 const widgetEl = document.getElementById("widget");
 
 const LOOK = {
@@ -147,7 +151,26 @@ function setState(next) {
   s.glow.target = glow;
   s.tintAmt.target = amt;
   if (amt) tint = t;
+  layout();
   wake();
+}
+
+// ----- the shape: compact (the S), talk (room for the sphere) and open
+// (a panel). CSS animates between the sizes set here.
+function layout() {
+  const open = !panel.hidden;
+  const talk = state !== "idle";
+  islandEl.classList.toggle("open", open);
+  islandEl.classList.toggle("talk", talk);
+  const topH = talk ? 104 : open ? 44 : 36;
+  topEl.style.height = topH + "px";
+  islandEl.style.width = (open ? 320 : talk ? 190 : 136) + "px";
+  islandEl.style.height = topH + (open ? panel.scrollHeight || 0 : 0) + "px";
+  topEl.setAttribute("aria-expanded", String(open));
+  topEl.setAttribute(
+    "aria-label",
+    open ? "Close the island" : "Open the island",
+  );
 }
 
 function renderLogo() {
@@ -551,38 +574,99 @@ function when(ms) {
   return same ? t : d.toLocaleDateString([], { weekday: "short" }) + " " + t;
 }
 
+// Opened by a click, the island shows the time and one tab at a time;
+// opened by the assistant, it shows what the assistant just did.
+const TABS = [
+  ["music", "Music"],
+  ["timers", "Timers"],
+  ["lists", "Lists"],
+  ["reminders", "Reminders"],
+];
+const BLANK = { lists: {}, timers: [], reminders: [], playing: null };
+let view = null; // a tab id while opened by a click, otherwise null
+
+function renderTabs() {
+  tabsEl.hidden = !view;
+  tabsEl.replaceChildren(
+    ...(view
+      ? TABS.map(([id, label]) =>
+          el(
+            "button",
+            {
+              role: "tab",
+              "aria-selected": String(view === id),
+              onclick: () => {
+                view = id;
+                renderTabs();
+                renderWidget();
+              },
+            },
+            label,
+          ),
+        )
+      : []),
+  );
+}
+
+function listView(name, items) {
+  return items.length
+    ? el(
+        "ul",
+        {},
+        ...items.map((item, index) =>
+          el(
+            "li",
+            { class: item.done ? "done" : "" },
+            el("button", {
+              class: "tick",
+              "aria-label": (item.done ? "Untick " : "Tick ") + item.text,
+              onclick: () =>
+                window.island.action({ type: "toggle", list: name, index }),
+            }),
+            el("span", {}, item.text),
+          ),
+        ),
+      )
+    : empty("Nothing on this list");
+}
+
 function renderWidget() {
   const scroller = widgetEl.scrollTop;
   widgetEl.replaceChildren();
-  if (!snap) return;
-  const focus = snap.focus || "";
-  if (focus.startsWith("list:")) {
-    const name = focus.slice(5);
-    const items = snap.lists?.[name] || [];
-    widgetEl.append(
-      items.length
-        ? el(
-            "ul",
-            {},
-            ...items.map((item, index) =>
-              el(
-                "li",
-                { class: item.done ? "done" : "" },
-                el("button", {
-                  class: "tick",
-                  "aria-label": (item.done ? "Untick " : "Tick ") + item.text,
-                  onclick: () =>
-                    window.island.action({ type: "toggle", list: name, index }),
-                }),
-                el("span", {}, item.text),
-              ),
-            ),
-          )
-        : empty("Nothing on this list"),
+  if (!snap && !view) return layout();
+  const data = snap || BLANK;
+  const focus = view || data.focus || "";
+  if (view) {
+    const now = new Date();
+    messageEl.replaceChildren(
+      el(
+        "span",
+        { class: "clock" },
+        now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }),
+      ),
+      " ",
+      el(
+        "span",
+        { class: "date" },
+        now.toLocaleDateString([], {
+          weekday: "long",
+          month: "short",
+          day: "numeric",
+        }),
+      ),
     );
+  }
+  if (focus === "lists") {
+    const names = Object.keys(data.lists || {});
+    if (!names.length) widgetEl.append(empty("No lists yet"));
+    for (const name of names)
+      widgetEl.append(el("h3", {}, name), listView(name, data.lists[name]));
+  } else if (focus.startsWith("list:")) {
+    const name = focus.slice(5);
+    widgetEl.append(listView(name, data.lists?.[name] || []));
   } else if (focus === "timers") {
     const elapsed = Math.floor((Date.now() - received) / 1000);
-    const timers = snap.timers || [];
+    const timers = data.timers || [];
     if (!timers.length) widgetEl.append(empty("No timers"));
     for (const t of timers) {
       const left = Math.max(0, t.left - (t.done ? 0 : elapsed));
@@ -611,7 +695,7 @@ function renderWidget() {
       );
     }
   } else if (focus === "reminders") {
-    const reminders = snap.reminders || [];
+    const reminders = data.reminders || [];
     widgetEl.append(
       reminders.length
         ? el(
@@ -629,7 +713,7 @@ function renderWidget() {
         : empty("No reminders"),
     );
   } else if (focus === "music") {
-    const p = snap.playing;
+    const p = data.playing;
     widgetEl.append(
       !p
         ? empty("Nothing playing")
@@ -671,17 +755,21 @@ function renderWidget() {
             ),
           ),
     );
-  } else if (focus === "research" && snap.research) {
-    widgetEl.append(el("div", { class: "research" }, snap.research));
+  } else if (focus === "research" && data.research) {
+    widgetEl.append(el("div", { class: "research" }, data.research));
   }
   // Keep the reader's place when a list or countdown re-renders.
   widgetEl.scrollTop = scroller;
+  layout();
 }
 
 function hidePanel() {
   panel.hidden = true;
+  view = null;
+  renderTabs();
   clearTimeout(hideTimer);
   syncTicker();
+  layout();
   // A hidden panel gets no mouseleave, so let clicks through explicitly.
   if (pointerInside) pointerInside = false;
   window.island.action({ type: "pointer", inside: false });
@@ -689,9 +777,11 @@ function hidePanel() {
 
 function showPanel(seconds) {
   clearTimeout(hideTimer);
-  if (!(snap?.message || widgetEl.childElementCount)) return hidePanel();
+  if (!(view || snap?.message || widgetEl.childElementCount))
+    return hidePanel();
   panel.hidden = false;
   syncTicker();
+  layout();
   if (seconds)
     hideTimer = setTimeout(function check() {
       if (pointerInside) hideTimer = setTimeout(check, 1000);
@@ -699,43 +789,66 @@ function showPanel(seconds) {
     }, seconds * 1000);
 }
 
+// A click on the S opens the island on its own (time and tabs) and closes
+// it again; it closes by itself a moment after the pointer leaves.
+function openByClick() {
+  view = view || "music";
+  renderTabs();
+  dismissEl.hidden = true;
+  islandEl.classList.remove("alert");
+  renderWidget();
+  showPanel(0);
+}
+
 function showMessage() {
+  if (view) return;
   const alert = snap.alert;
   const alerting = !!alert && snap.message === alert.text;
   messageEl.textContent = snap.message || "";
-  panel.classList.toggle("alert", alerting);
+  islandEl.classList.toggle("alert", alerting);
   dismissEl.hidden = !alerting || alert.kind === "timer";
 }
 
 function ring() {
-  panel.classList.remove("ring");
-  void panel.offsetWidth; // restart the pulse
-  panel.classList.add("ring");
+  islandEl.classList.remove("ring");
+  void islandEl.offsetWidth; // restart the pulse
+  islandEl.classList.add("ring");
   chime();
 }
 
-panel.addEventListener("mouseenter", () => {
+topEl.addEventListener("click", () => {
+  if (panel.hidden || !view) openByClick();
+  else hidePanel();
+});
+islandEl.addEventListener("mouseenter", () => {
   pointerInside = true;
+  if (view) clearTimeout(hideTimer);
   window.island.action({ type: "pointer", inside: true });
 });
-panel.addEventListener("mouseleave", () => {
+islandEl.addEventListener("mouseleave", () => {
   pointerInside = false;
   window.island.action({ type: "pointer", inside: false });
+  if (view && !panel.hidden) {
+    clearTimeout(hideTimer);
+    hideTimer = setTimeout(() => {
+      if (!pointerInside) hidePanel();
+    }, 1200);
+  }
 });
-panel.addEventListener("animationend", (e) => {
-  if (e.animationName === "ring") panel.classList.remove("ring");
+islandEl.addEventListener("animationend", (e) => {
+  if (e.animationName === "ring") islandEl.classList.remove("ring");
 });
 dismissEl.addEventListener("click", () =>
   window.island.action({ type: "dismissAlert" }),
 );
 
-// Count running timers down without waiting for the main process, only
-// while a running timer is on screen.
+// Re-render once a second only while something on screen changes with
+// time: a running timer, or the clock of a panel opened by a click.
 function syncTicker() {
   const want =
     !panel.hidden &&
-    snap?.focus === "timers" &&
-    (snap.timers || []).some((t) => !t.done);
+    (!!view ||
+      (snap?.focus === "timers" && (snap.timers || []).some((t) => !t.done)));
   if (want && !ticker) ticker = setInterval(renderWidget, 1000);
   else if (!want && ticker) {
     clearInterval(ticker);
@@ -752,17 +865,21 @@ window.island.on((data) => {
   if (data.widgets) {
     snap = data.widgets;
     received = Date.now();
-    showMessage();
     // Background refreshes update an open panel without opening it.
     if (snap.quiet) {
+      showMessage();
       if (!panel.hidden) {
         renderWidget();
         // The auto-hide timer already running stays as it is.
-        if (!(snap.message || widgetEl.childElementCount)) hidePanel();
+        if (!(view || snap.message || widgetEl.childElementCount)) hidePanel();
         else syncTicker();
       }
       return;
     }
+    // The assistant did something: show that instead of the tabs.
+    view = null;
+    renderTabs();
+    showMessage();
     renderWidget();
     const fresh = snap.alert && snap.alert.seq !== lastAlert;
     if (snap.alert) lastAlert = snap.alert.seq;
