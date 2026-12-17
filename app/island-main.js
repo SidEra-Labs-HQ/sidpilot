@@ -134,21 +134,42 @@ function start({
   win.webContents.on("will-navigate", (e) => e.preventDefault());
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
 
+  let stateSeq = 0;
+  let alertTimer = null;
   const send = (data) => {
+    if (data.state) {
+      stateSeq++;
+      clearTimeout(alertTimer);
+    }
     if (!win.isDestroyed()) win.webContents.send("island:update", data);
   };
+  // Mouse clicks reach the island only while the pointer is over its open
+  // panel; everywhere else (and whenever the panel is hidden) they pass
+  // through to the desktop.
+  const passThrough = (pass) => {
+    if (!win.isDestroyed()) win.setIgnoreMouseEvents(pass, { forward: true });
+  };
+  win.webContents.on("render-process-gone", () => passThrough(true));
   widgets.on("change", (snapshot) => send({ widgets: snapshot }));
-  widgets.on("alert", () => send({ state: "speaking" }));
+  // A timer or reminder going off: the sphere speaks for a moment, then
+  // rests, unless something else changed the state meanwhile.
+  widgets.on("alert", () => {
+    send({ state: "speaking" });
+    const mine = stateSeq;
+    alertTimer = setTimeout(() => {
+      if (stateSeq === mine) send({ state: "idle" });
+    }, 2500);
+  });
 
   ipcMain.on("island:action", (event, data) => {
     if (event.sender !== win.webContents || !data || typeof data !== "object")
       return;
-    if (data.type === "pointer")
-      win.setIgnoreMouseEvents(!data.inside, { forward: true });
+    if (data.type === "pointer") passThrough(data.inside !== true);
     else if (data.type === "toggle" && typeof data.list === "string")
       widgets.toggleItem(data.list, data.index);
     else if (data.type === "dismissTimer" && Number.isInteger(data.id))
       widgets.dismissTimer(data.id);
+    else if (data.type === "dismissAlert") widgets.dismissAlert();
     else if (
       data.type === "media" &&
       ["playpause", "next", "previous"].includes(data.key)
@@ -156,13 +177,30 @@ function start({
       actions.media(data.key).then(refreshMusic, () => {});
   });
 
-  // ----- now playing, only while something may be playing
+  // ----- now playing: one PowerShell read at a time, every 5 s while
+  // something plays and every 20 s otherwise, so idle low-end machines
+  // aren't starting a process every few seconds.
   let musicTimer = null;
+  let musicBusy = false;
+  let disposed = false;
   async function refreshMusic() {
-    widgets.setPlaying(await nowPlaying());
+    if (musicBusy || disposed) return;
+    musicBusy = true;
+    try {
+      widgets.setPlaying(await nowPlaying());
+    } catch {
+      // Treat a failed read as "unknown" and try again later.
+    } finally {
+      musicBusy = false;
+    }
   }
-  musicTimer = setInterval(refreshMusic, 5000);
-  refreshMusic();
+  function pollMusic() {
+    refreshMusic().then(() => {
+      if (disposed) return;
+      musicTimer = setTimeout(pollMusic, widgets.playing ? 5000 : 20000);
+    });
+  }
+  pollMusic();
 
   // ----- push-to-talk: hold Right Alt
   let held = false;
@@ -225,8 +263,10 @@ function start({
       send({ state: "idle" });
     },
     dispose() {
+      disposed = true;
       clearInterval(poll);
-      clearInterval(musicTimer);
+      clearTimeout(musicTimer);
+      clearTimeout(alertTimer);
       widgets.dispose();
       if (!win.isDestroyed()) win.destroy();
     },

@@ -10,9 +10,12 @@
     <title>SidPilot island</title>
   </head>
   <body>
-    <canvas id="orb" width="280" height="200" aria-hidden="true"></canvas>
+    <canvas id="orb" width="140" height="100" aria-hidden="true"></canvas>
     <section id="panel" hidden aria-live="polite">
-      <p id="message"></p>
+      <div id="head">
+        <p id="message"></p>
+        <button id="dismiss" class="x" hidden aria-label="Dismiss">×</button>
+      </div>
       <div id="widget"></div>
     </section>
     <script src="island.js"></script>

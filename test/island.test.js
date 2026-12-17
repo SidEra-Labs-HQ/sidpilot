@@ -87,4 +87,328 @@ test("island page keeps a strict policy and a narrow bridge", () => {
   assert.match(main, /contextIsolation: true/);
   assert.match(main, /sandbox: true/);
   assert.match(main, /setContentProtection\(true\)/);
+  // Only a literal `true` from the page can make the island catch clicks.
+  assert.match(main, /passThrough\(data\.inside !== true\)/);
+  const script = fs.readFileSync(
+    path.join(__dirname, "../app/island.js"),
+    "utf8",
+  );
+  // Styles only through CSSOM properties, never markup or inline handlers.
+  assert.doesNotMatch(script, /innerHTML|outerHTML|insertAdjacentHTML/);
+  assert.doesNotMatch(script, /cssText|setAttribute\(["']style/);
+  assert.doesNotMatch(script, /\beval\(|new Function|fetch\(|XMLHttpRequest/);
+  assert.doesNotMatch(html, /style=/);
+});
+
+// ----- the island page, run against a tiny fake DOM
+function fakeElement(tag = "div") {
+  const listeners = {};
+  const classes = new Set();
+  const e = {
+    tag,
+    children: [],
+    hidden: false,
+    textContent: "",
+    scrollTop: 0,
+    offsetWidth: 0,
+    style: {},
+    attrs: {},
+    width: 0,
+    height: 0,
+    classList: {
+      add: (c) => classes.add(c),
+      remove: (c) => classes.delete(c),
+      toggle: (c, on) => (on ? classes.add(c) : classes.delete(c)),
+      contains: (c) => classes.has(c),
+    },
+    set className(v) {
+      classes.clear();
+      for (const c of String(v).split(/\s+/)) if (c) classes.add(c);
+    },
+    get className() {
+      return [...classes].join(" ");
+    },
+    get childElementCount() {
+      return e.children.length;
+    },
+    addEventListener: (type, fn) => (listeners[type] ||= []).push(fn),
+    removeEventListener() {},
+    fire: (type, data = {}) => (listeners[type] || []).forEach((f) => f(data)),
+    setAttribute: (k, v) => (e.attrs[k] = v),
+    append: (...c) => e.children.push(...c),
+    replaceChildren: (...c) => (e.children = c),
+    text() {
+      return [e.textContent, ...e.children.map((c) => c.text?.() ?? c)].join(
+        " ",
+      );
+    },
+    find(pred) {
+      if (pred(e)) return e;
+      for (const c of e.children) {
+        const hit = c.find?.(pred);
+        if (hit) return hit;
+      }
+      return null;
+    },
+    getContext: () =>
+      new Proxy(
+        {},
+        {
+          get: (t, k) =>
+            k in t
+              ? t[k]
+              : k === "getImageData"
+                ? (x, y, w, h) => ({
+                    data: new Uint8ClampedArray(w * h * 4).fill(200),
+                  })
+                : () => ({ addColorStop() {} }),
+          set: (t, k, v) => ((t[k] = v), true),
+        },
+      ),
+  };
+  return e;
+}
+
+function loadIsland({ reduced = false } = {}) {
+  const vm = require("node:vm");
+  const ids = {
+    orb: fakeElement("canvas"),
+    panel: fakeElement("section"),
+    message: fakeElement("p"),
+    dismiss: fakeElement("button"),
+    widget: fakeElement("div"),
+  };
+  ids.panel.hidden = true;
+  const sent = [];
+  let listener = null;
+  const timers = [];
+  let clock = 0;
+  const frames = [];
+  const tones = [];
+  const images = [];
+  const doc = fakeElement("document");
+  doc.hidden = false;
+  doc.getElementById = (id) => ids[id];
+  doc.createElement = (tag) => fakeElement(tag);
+  class AudioContext {
+    constructor() {
+      this.state = "running";
+      this.currentTime = 0;
+      this.destination = {};
+    }
+    resume() {}
+    suspend() {
+      return Promise.resolve();
+    }
+    createOscillator() {
+      const o = {
+        frequency: {},
+        connect: (g) => g,
+        start: () => tones.push(o.frequency.value),
+        stop() {},
+      };
+      return o;
+    }
+    createGain() {
+      const g = {
+        gain: {
+          setValueAtTime() {},
+          exponentialRampToValueAtTime() {},
+        },
+        connect: () => g,
+      };
+      return g;
+    }
+  }
+  const context = {
+    document: doc,
+    window: {
+      devicePixelRatio: 1,
+      matchMedia: (q) => ({
+        matches: reduced && /reduced-motion/.test(q),
+        addEventListener() {},
+        removeEventListener() {},
+      }),
+      island: {
+        on: (fn) => (listener = fn),
+        action: (data) => sent.push(data),
+      },
+    },
+    performance: { now: () => clock },
+    requestAnimationFrame: (fn) => frames.push(fn),
+    setTimeout: (fn, ms) => {
+      const h = { fn, at: clock + ms };
+      timers.push(h);
+      return h;
+    },
+    clearTimeout: (h) => {
+      const i = timers.indexOf(h);
+      if (i >= 0) timers.splice(i, 1);
+    },
+    setInterval: () => ({}),
+    clearInterval() {},
+    Image: class {
+      constructor() {
+        images.push(this);
+        this.naturalWidth = 40;
+        this.naturalHeight = 60;
+      }
+    },
+    AudioContext,
+    Date,
+    Math,
+    console,
+  };
+  vm.createContext(context);
+  vm.runInContext(
+    fs.readFileSync(path.join(__dirname, "../app/island.js"), "utf8"),
+    context,
+  );
+  return {
+    doc,
+    ids,
+    images,
+    sent,
+    tones,
+    frames,
+    timers,
+    canvas: ids.orb,
+    update: (data) => listener(data),
+    advance(ms) {
+      clock += ms;
+      for (const h of timers.filter((x) => x.at <= clock)) {
+        timers.splice(timers.indexOf(h), 1);
+        h.fn();
+      }
+    },
+  };
+}
+
+const snapshot = (extra) => ({
+  focus: null,
+  message: null,
+  alert: null,
+  lists: {},
+  timers: [],
+  reminders: [],
+  playing: null,
+  research: null,
+  ...extra,
+});
+
+test("the canvas matches the pixel ratio: no extra work at 1x", () => {
+  const island = loadIsland();
+  assert.equal(island.canvas.width, 140);
+  assert.equal(island.canvas.height, 100);
+});
+
+test("a panel that hides under the pointer lets clicks through again", () => {
+  const island = loadIsland();
+  const { panel } = island.ids;
+  island.update({ widgets: snapshot({ focus: "reminders" }) });
+  assert.equal(panel.hidden, false);
+  assert.match(island.ids.widget.text(), /No reminders/);
+  panel.fire("mouseenter");
+  assert.deepEqual(island.sent.at(-1), { type: "pointer", inside: true });
+  // The panel waits while the pointer is on it...
+  island.advance(60000);
+  assert.equal(panel.hidden, false);
+  // ...but empties and hides on new content, with no mouseleave to follow.
+  island.update({ widgets: snapshot() });
+  assert.equal(panel.hidden, true);
+  assert.deepEqual(island.sent.at(-1), { type: "pointer", inside: false });
+  // After leaving, the auto-hide also hands clicks back.
+  island.update({ widgets: snapshot({ message: "Hi" }) });
+  panel.fire("mouseenter");
+  panel.fire("mouseleave");
+  island.advance(7000);
+  assert.equal(panel.hidden, true);
+  assert.deepEqual(island.sent.at(-1), { type: "pointer", inside: false });
+});
+
+test("empty widgets show a hint instead of a blank panel", () => {
+  const island = loadIsland();
+  for (const [focus, hint] of [
+    ["timers", /No timers/],
+    ["reminders", /No reminders/],
+    ["list:todo", /Nothing on this list/],
+    ["music", /Nothing playing/],
+  ]) {
+    island.update({ widgets: snapshot({ focus }) });
+    assert.match(island.ids.widget.text(), hint, focus);
+    assert.equal(island.ids.panel.hidden, false, focus);
+  }
+});
+
+test("a timer alert pulses and chimes once, and its × dismisses it", () => {
+  const island = loadIsland();
+  const alert = { seq: 1, kind: "timer", text: "Timer done · Pasta", id: 3 };
+  const timers = [{ id: 3, label: "Pasta", total: 60, left: 0, done: true }];
+  const done = snapshot({
+    focus: "timers",
+    message: alert.text,
+    alert,
+    timers,
+  });
+  island.update({ widgets: done });
+  const { panel } = island.ids;
+  assert.equal(panel.classList.contains("ring"), true);
+  assert.equal(panel.classList.contains("alert"), true);
+  assert.ok(island.tones.length > 0, "a chime played");
+  const tones = island.tones.length;
+  island.update({ widgets: done }); // the same alert again
+  assert.equal(island.tones.length, tones, "no second chime");
+  const x = island.ids.widget.find((e) => e.attrs?.["aria-label"]);
+  assert.equal(x.attrs["aria-label"], "Clear Pasta");
+  x.fire("click");
+  assert.deepEqual(island.sent.at(-1), { type: "dismissTimer", id: 3 });
+  // Quiet background refreshes don't reopen a closed panel.
+  island.update({ widgets: snapshot() });
+  island.update({ widgets: snapshot({ focus: "music", quiet: true }) });
+  assert.equal(panel.hidden, true);
+});
+
+test("a reminder alert offers its own dismiss button", () => {
+  const island = loadIsland();
+  const alert = { seq: 4, kind: "reminder", text: "Reminder · Stretch" };
+  island.update({
+    widgets: snapshot({ focus: "reminders", message: alert.text, alert }),
+  });
+  assert.equal(island.ids.dismiss.hidden, false);
+  island.ids.dismiss.fire("click");
+  assert.deepEqual(island.sent.at(-1), { type: "dismissAlert" });
+});
+
+test("the render loop parks at rest and while the page is hidden", () => {
+  const island = loadIsland();
+  // Nothing to draw yet: one frame, then the loop parks.
+  while (island.frames.length) island.frames.shift()(16);
+  assert.equal(island.frames.length, 0);
+  island.doc.hidden = true;
+  island.update({ state: "listening", level: 0.5 });
+  assert.equal(island.frames.length, 0, "a hidden island schedules nothing");
+  island.doc.hidden = false;
+  island.doc.fire("visibilitychange");
+  assert.equal(island.frames.length, 1, "showing it again wakes the loop");
+  island.frames.shift()(32);
+  island.update({ level: 0.2 });
+  island.update({ level: 0.3 });
+  assert.ok(island.frames.length <= 1, "never more than one frame queued");
+});
+
+test("the sphere draws, then a reduced-motion sphere stops moving", () => {
+  for (const reduced of [false, true]) {
+    const island = loadIsland({ reduced });
+    island.images[0].onload();
+    island.update({ state: "thinking", level: 0.6 });
+    let t = 0;
+    for (let i = 0; i < 240 && island.frames.length; i++)
+      island.frames.shift()((t += 16));
+    if (reduced) assert.equal(island.frames.length, 0, "a still sphere rests");
+    else assert.equal(island.frames.length, 1, "a busy sphere keeps moving");
+    island.update({ state: "idle" });
+    for (let i = 0; i < 240 && island.frames.length; i++)
+      island.frames.shift()((t += 16));
+    assert.equal(island.frames.length, 0, "back to the S, the loop parks");
+  }
 });
