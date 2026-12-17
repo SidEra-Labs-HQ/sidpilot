@@ -24,8 +24,8 @@ body {
 #panel {
   margin-top: -18px;
   width: 300px;
-  max-height: 210px;
-  overflow: hidden auto;
+  box-sizing: border-box;
+  overflow: hidden;
   padding: 10px 14px 12px;
   border-radius: 18px;
   background: rgba(14, 18, 28, 0.88);
@@ -42,13 +42,73 @@ body {
     opacity: 0;
   }
 }
+/* A timer or reminder going off: a ring of light that pulses twice. */
+#panel.alert {
+  box-shadow:
+    0 0 0 1.5px rgba(54, 211, 153, 0.75),
+    0 8px 30px rgba(0, 0, 0, 0.35);
+}
+#panel.ring {
+  animation:
+    open 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.2),
+    ring 0.9s ease-out 2;
+}
+@keyframes ring {
+  0% {
+    box-shadow:
+      0 0 0 0 rgba(54, 211, 153, 0.8),
+      0 8px 30px rgba(0, 0, 0, 0.35);
+  }
+  100% {
+    box-shadow:
+      0 0 0 12px rgba(54, 211, 153, 0),
+      0 8px 30px rgba(0, 0, 0, 0.35);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #panel,
+  #panel.ring {
+    animation: none;
+  }
+}
+#head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
 #message {
+  flex: 1;
+  min-width: 0;
   margin: 0;
   font-weight: 600;
   text-align: center;
+  overflow-wrap: anywhere;
+}
+#head .x[hidden] {
+  display: none;
+}
+/* Long lists and research scroll inside the panel; the island stays small. */
+#widget {
+  max-height: 168px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.25) transparent;
 }
 #widget:not(:empty) {
   margin-top: 8px;
+}
+.empty {
+  margin: 2px 0 0;
+  text-align: center;
+  opacity: 0.6;
+}
+.x {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  flex: none;
+  line-height: 1;
 }
 ul {
   list-style: none;
@@ -135,5 +195,12 @@ li.done .tick {
 }
 .research {
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
   font-size: 12px;
+}
+.timer + .timer {
+  margin-top: 6px;
+}
+.timer.done .left {
+  color: #36d399;
 }

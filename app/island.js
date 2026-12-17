@@ -3,14 +3,24 @@
 // timers, reminders, music, research) open in a panel underneath it.
 // Design follows SidEra's island renderer: points sampled from the logo
 // fly out to a rotating Fibonacci sphere, driven by springs.
+//
+// Built for small, slow machines: the loop stops whenever nothing moves or
+// the page is hidden, the canvas matches the screen's pixel ratio, frames
+// reuse typed arrays and cached colour strings, and a frame that keeps
+// running long drops the loop to 30 fps.
 "use strict";
 
 const canvas = document.getElementById("orb");
 const ctx = canvas.getContext("2d");
-const W = canvas.width;
-const H = canvas.height;
+// Drawing space: twice the 140x100 CSS box. The backing store follows
+// devicePixelRatio, so 1x screens draw a quarter of the pixels of 2x ones.
+const W = 280;
+const H = 200;
+const CSS_W = 140;
+const CSS_H = 100;
 const panel = document.getElementById("panel");
 const messageEl = document.getElementById("message");
+const dismissEl = document.getElementById("dismiss");
 const widgetEl = document.getElementById("widget");
 
 const LOOK = {
@@ -22,10 +32,12 @@ const LOOK = {
   speaking: [0.8, 0.07, 1, [120, 170, 255], 0.35],
   error: [0.6, 0.02, 0.9, [255, 70, 70], 0.75],
 };
+const BUSY = new Set(["thinking", "acting", "speaking"]);
 
 function spring(omega, value = 0) {
   return { value, velocity: 0, target: value, omega };
 }
+// Critically damped, exact for any dt.
 function step(s, dt) {
   const w = s.omega;
   const x = s.value - s.target;
@@ -35,6 +47,8 @@ function step(s, dt) {
   s.value = s.target + nx;
   return s.value;
 }
+const settled = (s) =>
+  Math.abs(s.value - s.target) < 0.002 && Math.abs(s.velocity) < 0.01;
 const smooth = (x) => {
   x = Math.min(1, Math.max(0, x));
   return x * x * (3 - 2 * x);
@@ -46,11 +60,30 @@ function rng(seed) {
   };
 }
 
-const LOGO_H = 92; // canvas pixels (46 CSS pixels)
+// Colour strings are quantised (5 bits per channel and alpha) and cached,
+// so a running frame allocates no new strings once the cache is warm.
+const colours = new Map();
+function rgba(r, g, b, a) {
+  const qr = Math.min(31, Math.max(0, r) >> 3);
+  const qg = Math.min(31, Math.max(0, g) >> 3);
+  const qb = Math.min(31, Math.max(0, b) >> 3);
+  const qa = Math.min(31, Math.max(0, Math.round(a * 31)));
+  const key = (qr << 15) | (qg << 10) | (qb << 5) | qa;
+  let c = colours.get(key);
+  if (c === undefined) {
+    if (colours.size > 8192) colours.clear();
+    c = `rgba(${qr << 3},${qg << 3},${qb << 3},${(qa / 31).toFixed(3)})`;
+    colours.set(key, c);
+  }
+  return c;
+}
+
+const LOGO_H = 92; // drawing-space pixels (46 CSS pixels)
 const CX = W / 2;
 const CY = LOGO_H / 2 + 8;
 const RADIUS = 52;
 const N = 220;
+const LINK_BUCKETS = 4;
 const s = {
   morph: spring(14),
   level: spring(30),
@@ -62,23 +95,82 @@ const s = {
 let tint = LOOK.listening[3];
 let state = "idle";
 let angle = 0;
+let scale = 1; // backing pixels per drawing-space pixel
+let crop = null; // the logo cropped from the PNG, for re-rendering at a new scale
 let logo = null; // { img, w, h }
-let pts = []; // { lx, ly, sx, sy, sz, r, g, b, phase, delay }
-let links = [];
-let pulses = [];
 let glowSprite = null;
+
+// Per point, fixed: logo position, sphere position, colour, phase, delay.
+const LX = new Float32Array(N);
+const LY = new Float32Array(N);
+const SX = new Float32Array(N);
+const SY = new Float32Array(N);
+const SZ = new Float32Array(N);
+const CR = new Float32Array(N);
+const CG = new Float32Array(N);
+const CB = new Float32Array(N);
+const PH = new Float32Array(N);
+const DL = new Float32Array(N);
+// Per point, every frame (reused, never reallocated).
+const PX = new Float32Array(N);
+const PY = new Float32Array(N);
+const PD = new Float32Array(N);
+const PM = new Float32Array(N);
+const mean = [0, 0, 0]; // average point colour, for the links
+let linkA = new Uint16Array(0);
+let linkB = new Uint16Array(0);
+let linkBucket = new Uint8Array(0);
+let pulses = [];
+let ready = false;
+
+const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+let reduced = motion.matches;
+motion.addEventListener("change", () => {
+  reduced = motion.matches;
+  setState(state);
+});
 
 function setState(next) {
   if (!LOOK[next]) next = "idle";
   state = next;
   const [spin, breath, glow, t, amt] = LOOK[next];
   s.morph.target = next === "idle" ? 0 : 1;
-  s.spin.target = spin;
-  s.breath.target = breath;
+  // Reduced motion: no spin, breathing or level shimmer, only a fade
+  // between the S and a still sphere.
+  s.spin.target = reduced ? 0 : spin;
+  s.breath.target = reduced ? 0 : breath;
+  if (reduced) {
+    s.spin.value = s.spin.velocity = 0;
+    s.breath.value = s.breath.velocity = 0;
+    s.level.target = s.level.value = s.level.velocity = 0;
+  }
   s.glow.target = glow;
   s.tintAmt.target = amt;
   if (amt) tint = t;
   wake();
+}
+
+function renderLogo() {
+  if (!crop) return;
+  // Rasterise the logo at the backing resolution so it stays crisp on
+  // high-DPI screens and costs nothing extra at 1x.
+  const img = document.createElement("canvas");
+  img.width = Math.max(1, Math.round(crop.w * scale));
+  img.height = Math.max(1, Math.round(LOGO_H * scale));
+  const c = img.getContext("2d");
+  c.imageSmoothingQuality = "high";
+  c.drawImage(
+    crop.full,
+    crop.x0,
+    crop.y0,
+    crop.cw,
+    crop.ch,
+    0,
+    0,
+    img.width,
+    img.height,
+  );
+  logo = { img, w: crop.w, h: LOGO_H };
 }
 
 function build(img) {
@@ -101,21 +193,25 @@ function build(img) {
         if (x > x1) x1 = x;
         if (y > y1) y1 = y;
       }
-  const scale = LOGO_H / (y1 - y0 + 1);
-  const w = Math.round((x1 - x0 + 1) * scale);
+  if (x1 < x0 || y1 < y0) return; // a blank image: keep the canvas empty
+  const cw = x1 - x0 + 1;
+  const ch = y1 - y0 + 1;
+  const w = Math.round(cw * (LOGO_H / ch));
+  crop = { full, x0, y0, cw, ch, w };
+  renderLogo();
+
   const small = document.createElement("canvas");
   small.width = w;
   small.height = LOGO_H;
   const sc = small.getContext("2d");
   sc.imageSmoothingQuality = "high";
-  sc.drawImage(full, x0, y0, x1 - x0 + 1, y1 - y0 + 1, 0, 0, w, LOGO_H);
-  logo = { img: small, w, h: LOGO_H };
-
+  sc.drawImage(full, x0, y0, cw, ch, 0, 0, w, LOGO_H);
   const px = sc.getImageData(0, 0, w, LOGO_H).data;
   const visible = [];
   for (let y = 0; y < LOGO_H; y++)
     for (let x = 0; x < w; x++)
       if (px[(y * w + x) * 4 + 3] > 140) visible.push([x, y]);
+  if (!visible.length) return;
   const rand = rng(7);
   const chosen = [];
   for (let i = 0; i < N; i++)
@@ -133,64 +229,69 @@ function build(img) {
   }
   // Pair logo points and sphere points by angle so the S stretches outwards.
   const lp = chosen.map(([x, y]) => [x - w / 2, y - LOGO_H / 2]);
-  const lo = lp
-    .map((p, i) => i)
-    .sort(
-      (a, b) => Math.atan2(lp[a][1], lp[a][0]) - Math.atan2(lp[b][1], lp[b][0]),
-    );
-  const so = sphere
-    .map((p, i) => i)
-    .sort(
-      (a, b) =>
-        Math.atan2(sphere[a][1], sphere[a][0]) -
-        Math.atan2(sphere[b][1], sphere[b][0]),
-    );
-  const maxR = Math.max(...lp.map(([x, y]) => Math.hypot(x, y)));
+  const byAngle = (list) =>
+    list
+      .map((p, i) => [Math.atan2(p[1], p[0]), i])
+      .sort((a, b) => a[0] - b[0])
+      .map((x) => x[1]);
+  const lo = byAngle(lp);
+  const so = byAngle(sphere);
+  let maxR = 1;
+  for (const [x, y] of lp) maxR = Math.max(maxR, Math.hypot(x, y));
   const r2 = rng(11);
-  pts = new Array(N);
   lo.forEach((li, j) => {
     const [x, y] = chosen[li];
     const o = (y * w + x) * 4;
     const sp = sphere[so[j]];
-    pts[li] = {
-      lx: lp[li][0],
-      ly: lp[li][1],
-      sx: sp[0],
-      sy: sp[1],
-      sz: sp[2],
-      r: Math.min(255, px[o] * 1.15 + 12),
-      g: Math.min(255, px[o + 1] * 1.15 + 12),
-      b: Math.min(255, px[o + 2] * 1.15 + 12),
-      phase: r2() * Math.PI * 2,
-      delay: Math.hypot(lp[li][0], lp[li][1]) / maxR,
-    };
+    LX[li] = lp[li][0];
+    LY[li] = lp[li][1];
+    SX[li] = sp[0];
+    SY[li] = sp[1];
+    SZ[li] = sp[2];
+    CR[li] = Math.min(255, px[o] * 1.15 + 12);
+    CG[li] = Math.min(255, px[o + 1] * 1.15 + 12);
+    CB[li] = Math.min(255, px[o + 2] * 1.15 + 12);
+    PH[li] = r2() * Math.PI * 2;
+    DL[li] = Math.hypot(lp[li][0], lp[li][1]) / maxR;
   });
-  // Each point's three nearest neighbours on the sphere become links.
+  mean.fill(0);
+  for (let i = 0; i < N; i++) {
+    mean[0] += CR[i] / N;
+    mean[1] += CG[i] / N;
+    mean[2] += CB[i] / N;
+  }
+  // Each point's three nearest neighbours on the sphere become links,
+  // worked out once here, never per frame.
   const seen = new Set();
-  links = [];
+  const pairs = [];
   for (let a = 0; a < N; a++) {
-    const near = pts
-      .map((p, b) => [
-        b,
-        p.sx * pts[a].sx + p.sy * pts[a].sy + p.sz * pts[a].sz,
-      ])
-      .filter(([b]) => b !== a)
-      .sort((x, y) => y[1] - x[1])
-      .slice(0, 3);
-    for (const [b] of near) {
-      const key = a < b ? a + ":" + b : b + ":" + a;
+    const near = [];
+    for (let b = 0; b < N; b++)
+      if (b !== a)
+        near.push([b, SX[a] * SX[b] + SY[a] * SY[b] + SZ[a] * SZ[b]]);
+    near.sort((x, y) => y[1] - x[1]);
+    for (const [b] of near.slice(0, 3)) {
+      const key = a < b ? a * N + b : b * N + a;
       if (!seen.has(key)) {
         seen.add(key);
-        links.push([a, b]);
+        pairs.push(a, b);
       }
     }
   }
+  const count = pairs.length / 2;
+  linkA = new Uint16Array(count);
+  linkB = new Uint16Array(count);
+  linkBucket = new Uint8Array(count);
+  for (let i = 0; i < count; i++) {
+    linkA[i] = pairs[2 * i];
+    linkB[i] = pairs[2 * i + 1];
+  }
   const r3 = rng(5);
   pulses = Array.from({ length: 14 }, () => ({
-    link: Math.floor(r3() * links.length),
+    link: Math.floor(r3() * count),
     phase: r3(),
   }));
-  // One soft glow sprite, drawn behind each node.
+  // One soft glow sprite, drawn behind each front node.
   glowSprite = document.createElement("canvas");
   glowSprite.width = glowSprite.height = 32;
   const g = glowSprite.getContext("2d");
@@ -199,14 +300,37 @@ function build(img) {
   grad.addColorStop(1, "rgba(120,170,255,0)");
   g.fillStyle = grad;
   g.fillRect(0, 0, 32, 32);
+  ready = true;
   wake();
 }
 
+// ----- canvas size, following the screen's pixel ratio
+let ratioQuery = null;
+function fitCanvas() {
+  const dpr = Math.min(3, Math.max(1, window.devicePixelRatio || 1));
+  canvas.width = Math.round(CSS_W * dpr);
+  canvas.height = Math.round(CSS_H * dpr);
+  scale = canvas.width / W;
+  renderLogo();
+  // Moving to a screen with another ratio fires this once; listen again.
+  ratioQuery?.removeEventListener("change", fitCanvas);
+  ratioQuery = window.matchMedia(`(resolution: ${dpr}dppx)`);
+  ratioQuery.addEventListener("change", fitCanvas);
+  wake();
+}
+
+// ----- the loop
 let last = null;
 let running = false;
+let frameCost = 0; // smoothed milliseconds of drawing per frame
+let skip = 1; // draw every frame (1) or every other frame (2)
+let tick = 0;
 const t0 = performance.now();
 
 function frame(nowMs) {
+  if (document.hidden) return schedule(false);
+  if (skip > 1 && tick++ % skip) return schedule(true);
+  const start = performance.now();
   const now = nowMs / 1000;
   const dt = last == null ? 1 / 60 : Math.min(0.1, Math.max(0, now - last));
   last = now;
@@ -218,108 +342,177 @@ function frame(nowMs) {
   const glow = step(s.glow, dt);
   const tintAmt = step(s.tintAmt, dt);
   angle += spin * dt;
+  ctx.setTransform(scale, 0, 0, scale, 0, 0);
   ctx.clearRect(0, 0, W, H);
-  if (!logo) return schedule(true);
-  const logoAlpha = 1 - smooth(m * 3);
+  if (!logo) return schedule(false); // build() wakes the loop
+  const fade = smooth(m);
+  const logoAlpha = reduced ? 1 - fade : 1 - smooth(m * 3);
   if (logoAlpha > 0.01) {
     ctx.globalAlpha = logoAlpha;
-    ctx.drawImage(logo.img, CX - logo.w / 2, CY - logo.h / 2);
+    ctx.drawImage(logo.img, CX - logo.w / 2, CY - logo.h / 2, logo.w, logo.h);
     ctx.globalAlpha = 1;
   }
-  if (m >= 0.002) {
-    const ca = Math.cos(angle),
-      sa = Math.sin(angle);
-    const tilt = 0.35 + 0.08 * Math.sin(t * 0.7);
-    const ct = Math.cos(tilt),
-      st = Math.sin(tilt);
-    const breathe = 1 + breathDepth * Math.sin(t * Math.PI * 0.9) + 0.3 * lvl;
-    const drop = RADIUS * 0.55 * smooth(m);
-    const P = new Array(N);
-    for (let i = 0; i < N; i++) {
-      const p = pts[i];
-      let pm = Math.min(1, Math.max(0, m * 1.35 - p.delay * 0.35));
-      pm = pm * pm * (3 - 2 * pm);
-      const x1 = p.sx * ca + p.sz * sa;
-      const z1 = -p.sx * sa + p.sz * ca;
-      const y2 = p.sy * ct - z1 * st;
-      const z2 = p.sy * st + z1 * ct;
-      const shimmer =
-        1 + (0.012 + 0.09 * lvl) * Math.sin(p.phase + t * (3 + 9 * lvl));
-      const r = RADIUS * breathe * shimmer;
-      const persp = 1 / (1.6 - z2 * 0.45);
-      const x = CX + p.lx * (1 - pm) + x1 * r * persp * 1.25 * pm;
-      const y = CY + p.ly * (1 - pm) + (drop + y2 * r * persp * 1.25) * pm;
-      const depth = ((z2 + 1) / 2) * pm + (1 - pm);
-      const k = tintAmt * pm;
-      const shade = 0.6 + 0.55 * depth;
-      P[i] = {
-        x,
-        y,
-        depth,
-        r: Math.min(255, (p.r * (1 - k) + tint[0] * k) * shade),
-        g: Math.min(255, (p.g * (1 - k) + tint[1] * k) * shade),
-        b: Math.min(255, (p.b * (1 - k) + tint[2] * k) * shade),
-        a: (0.3 + 0.7 * depth) * (0.85 + 0.15 * lvl),
-      };
-    }
-    const linkAlpha = Math.max(0, (m - 0.35) / 0.65) * (0.55 + 0.45 * lvl);
-    if (linkAlpha > 0.01) {
-      ctx.lineWidth = 1;
-      for (const [a, b] of links) {
-        const d = (P[a].depth + P[b].depth) / 2;
-        ctx.strokeStyle = `rgba(${(P[a].r + P[b].r) >> 1},${(P[a].g + P[b].g) >> 1},${(P[a].b + P[b].b) >> 1},${linkAlpha * (0.1 + 0.22 * d)})`;
-        ctx.beginPath();
-        ctx.moveTo(P[a].x, P[a].y);
-        ctx.lineTo(P[b].x, P[b].y);
-        ctx.stroke();
-      }
-    }
-    if (glow > 0.02) {
-      ctx.globalCompositeOperation = "lighter";
-      ctx.globalAlpha = Math.min(1, 0.45 * glow * m);
-      for (const q of P)
-        if (q.depth > 0.55) ctx.drawImage(glowSprite, q.x - 8, q.y - 8, 16, 16);
-      ctx.globalAlpha = 1;
-      ctx.globalCompositeOperation = "source-over";
-    }
-    for (const q of P) {
-      ctx.fillStyle = `rgba(${q.r | 0},${q.g | 0},${q.b | 0},${q.a})`;
-      ctx.beginPath();
-      ctx.arc(q.x, q.y, 1.1 + q.depth * 1.3 * (1 + 0.4 * lvl), 0, Math.PI * 2);
-      ctx.fill();
-    }
-    if (["thinking", "acting", "speaking"].includes(state)) {
-      ctx.fillStyle = `rgba(180,220,255,${0.9 * m})`;
-      for (const pulse of pulses) {
-        const [a, b] = links[pulse.link];
-        const f = (t * 1.6 + pulse.phase) % 1;
-        ctx.beginPath();
-        ctx.arc(
-          P[a].x * (1 - f) + P[b].x * f,
-          P[a].y * (1 - f) + P[b].y * f,
-          1.8,
-          0,
-          Math.PI * 2,
-        );
-        ctx.fill();
-      }
-    }
-  }
-  const resting =
-    state === "idle" &&
-    s.morph.value < 0.002 &&
-    Math.abs(s.morph.velocity) < 0.01;
+  if (ready && m >= 0.002) drawSphere(t, m, lvl, breathDepth, glow, tintAmt);
+  frameCost = frameCost * 0.95 + (performance.now() - start) * 0.05;
+  if (skip === 1 && frameCost > 8) skip = 2;
+  else if (skip === 2 && frameCost < 4) skip = 1;
+
+  const resting = reduced
+    ? settled(s.morph) && settled(s.glow) && settled(s.tintAmt)
+    : state === "idle" && s.morph.value < 0.002 && settled(s.morph);
   schedule(!resting);
 }
+
+function drawSphere(t, m, lvl, breathDepth, glow, tintAmt) {
+  const ca = Math.cos(angle),
+    sa = Math.sin(angle);
+  const tilt = reduced ? 0.35 : 0.35 + 0.08 * Math.sin(t * 0.7);
+  const ct = Math.cos(tilt),
+    st = Math.sin(tilt);
+  const breathe = 1 + breathDepth * Math.sin(t * Math.PI * 0.9) + 0.3 * lvl;
+  // Reduced motion: the points sit still on the sphere and it just fades.
+  const drop = RADIUS * 0.55 * (reduced ? 1 : smooth(m));
+  const sphereAlpha = reduced ? smooth(m) : 1;
+  const shimmerDepth = reduced ? 0 : 0.012 + 0.09 * lvl;
+  const shimmerRate = 3 + 9 * lvl;
+  const tr = tint[0],
+    tg = tint[1],
+    tb = tint[2];
+  const sizeGain = 1.3 * (1 + 0.4 * lvl);
+  const alphaGain = (0.85 + 0.15 * lvl) * sphereAlpha;
+  for (let i = 0; i < N; i++) {
+    let pm = reduced ? 1 : Math.min(1, Math.max(0, m * 1.35 - DL[i] * 0.35));
+    pm = pm * pm * (3 - 2 * pm);
+    const x1 = SX[i] * ca + SZ[i] * sa;
+    const z1 = -SX[i] * sa + SZ[i] * ca;
+    const y2 = SY[i] * ct - z1 * st;
+    const z2 = SY[i] * st + z1 * ct;
+    const shimmer = shimmerDepth
+      ? 1 + shimmerDepth * Math.sin(PH[i] + t * shimmerRate)
+      : 1;
+    const r = RADIUS * breathe * shimmer;
+    const persp = 1 / (1.6 - z2 * 0.45);
+    PX[i] = CX + LX[i] * (1 - pm) + x1 * r * persp * 1.25 * pm;
+    PY[i] = CY + LY[i] * (1 - pm) + (drop + y2 * r * persp * 1.25) * pm;
+    PD[i] = ((z2 + 1) / 2) * pm + (1 - pm);
+    PM[i] = pm;
+  }
+
+  // Links: grouped into a few depth bands, one path and one colour each,
+  // instead of a stroke and a new colour string per link.
+  const linkAlpha =
+    Math.max(0, (m - 0.35) / 0.65) * (0.55 + 0.45 * lvl) * sphereAlpha;
+  const mr = mean[0] * (1 - tintAmt) + tr * tintAmt,
+    mg = mean[1] * (1 - tintAmt) + tg * tintAmt,
+    mb = mean[2] * (1 - tintAmt) + tb * tintAmt;
+  if (linkAlpha > 0.01 && linkA.length) {
+    for (let i = 0; i < linkA.length; i++) {
+      const d = (PD[linkA[i]] + PD[linkB[i]]) / 2;
+      linkBucket[i] = Math.min(LINK_BUCKETS - 1, (d * LINK_BUCKETS) | 0);
+    }
+    ctx.lineWidth = 1;
+    for (let band = 0; band < LINK_BUCKETS; band++) {
+      const d = (band + 0.5) / LINK_BUCKETS;
+      const shade = 0.6 + 0.55 * d;
+      ctx.strokeStyle = rgba(
+        mr * shade,
+        mg * shade,
+        mb * shade,
+        linkAlpha * (0.1 + 0.22 * d),
+      );
+      ctx.beginPath();
+      for (let i = 0; i < linkA.length; i++) {
+        if (linkBucket[i] !== band) continue;
+        ctx.moveTo(PX[linkA[i]], PY[linkA[i]]);
+        ctx.lineTo(PX[linkB[i]], PY[linkB[i]]);
+      }
+      ctx.stroke();
+    }
+  }
+  if (glow > 0.02 && glowSprite) {
+    ctx.globalCompositeOperation = "lighter";
+    ctx.globalAlpha = Math.min(1, 0.45 * glow * m * sphereAlpha);
+    for (let i = 0; i < N; i++)
+      if (PD[i] > 0.55) ctx.drawImage(glowSprite, PX[i] - 8, PY[i] - 8, 16, 16);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = "source-over";
+  }
+  for (let i = 0; i < N; i++) {
+    const depth = PD[i];
+    const k = tintAmt * PM[i];
+    const shade = 0.6 + 0.55 * depth;
+    ctx.fillStyle = rgba(
+      Math.min(255, (CR[i] * (1 - k) + tr * k) * shade),
+      Math.min(255, (CG[i] * (1 - k) + tg * k) * shade),
+      Math.min(255, (CB[i] * (1 - k) + tb * k) * shade),
+      (0.3 + 0.7 * depth) * alphaGain,
+    );
+    ctx.beginPath();
+    ctx.arc(PX[i], PY[i], 1.1 + depth * sizeGain, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  if (!reduced && BUSY.has(state) && pulses.length) {
+    ctx.fillStyle = rgba(180, 220, 255, 0.9 * m);
+    ctx.beginPath();
+    for (const pulse of pulses) {
+      const a = linkA[pulse.link],
+        b = linkB[pulse.link];
+      const f = (t * 1.6 + pulse.phase) % 1;
+      const x = PX[a] * (1 - f) + PX[b] * f;
+      const y = PY[a] * (1 - f) + PY[b] * f;
+      ctx.moveTo(x + 1.8, y);
+      ctx.arc(x, y, 1.8, 0, Math.PI * 2);
+    }
+    ctx.fill();
+  }
+}
+
 function schedule(again) {
   running = again;
   if (again) requestAnimationFrame(frame);
   else last = null;
 }
 function wake() {
-  if (!running) {
+  if (!running && !document.hidden) {
     running = true;
     requestAnimationFrame(frame);
+  }
+}
+// A hidden or occluded island draws nothing; it resumes where it left off.
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) wake();
+});
+
+// ----- alert sound: a short two-note chime made in code (no files, no
+// network). The audio context sleeps between chimes.
+let audio = null;
+let audioSleep = null;
+function chime() {
+  try {
+    audio ??= new AudioContext();
+    clearTimeout(audioSleep);
+    if (audio.state === "suspended") audio.resume();
+    const t = audio.currentTime + 0.03;
+    for (const [freq, at] of [
+      [880, 0],
+      [1318.5, 0.16],
+      [880, 0.42],
+      [1318.5, 0.58],
+    ]) {
+      const osc = audio.createOscillator();
+      const gain = audio.createGain();
+      osc.type = "sine";
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.0001, t + at);
+      gain.gain.exponentialRampToValueAtTime(0.16, t + at + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + at + 0.15);
+      osc.connect(gain).connect(audio.destination);
+      osc.start(t + at);
+      osc.stop(t + at + 0.17);
+    }
+    audioSleep = setTimeout(() => audio.suspend().catch(() => {}), 1200);
+  } catch {
+    // No audio device: the visual alert still shows.
   }
 }
 
@@ -327,19 +520,22 @@ function wake() {
 let snap = null;
 let received = 0;
 let hideTimer = null;
+let ticker = null;
 let pointerInside = false;
+let lastAlert = 0;
 
 function el(tag, attrs = {}, ...children) {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
     if (k === "class") e.className = v;
-    else if (k === "style")
-      e.style.cssText = v; // CSSOM, allowed by the CSP
     else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
     else e.setAttribute(k, v);
   }
   for (const c of children) e.append(c);
   return e;
+}
+function empty(text) {
+  return el("p", { class: "empty" }, text);
 }
 function clockText(seconds) {
   const h = Math.floor(seconds / 3600);
@@ -356,133 +552,166 @@ function when(ms) {
 }
 
 function renderWidget() {
+  const scroller = widgetEl.scrollTop;
   widgetEl.replaceChildren();
   if (!snap) return;
   const focus = snap.focus || "";
   if (focus.startsWith("list:")) {
     const name = focus.slice(5);
-    const items = snap.lists[name] || [];
+    const items = snap.lists?.[name] || [];
     widgetEl.append(
-      el(
-        "ul",
-        {},
-        ...items.map((item, index) =>
-          el(
-            "li",
-            { class: item.done ? "done" : "" },
-            el("button", {
-              class: "tick",
-              "aria-label": (item.done ? "Untick " : "Tick ") + item.text,
-              onclick: () =>
-                window.island.action({ type: "toggle", list: name, index }),
-            }),
-            el("span", {}, item.text),
-          ),
-        ),
-      ),
+      items.length
+        ? el(
+            "ul",
+            {},
+            ...items.map((item, index) =>
+              el(
+                "li",
+                { class: item.done ? "done" : "" },
+                el("button", {
+                  class: "tick",
+                  "aria-label": (item.done ? "Untick " : "Tick ") + item.text,
+                  onclick: () =>
+                    window.island.action({ type: "toggle", list: name, index }),
+                }),
+                el("span", {}, item.text),
+              ),
+            ),
+          )
+        : empty("Nothing on this list"),
     );
   } else if (focus === "timers") {
     const elapsed = Math.floor((Date.now() - received) / 1000);
-    for (const t of snap.timers) {
+    const timers = snap.timers || [];
+    if (!timers.length) widgetEl.append(empty("No timers"));
+    for (const t of timers) {
       const left = Math.max(0, t.left - (t.done ? 0 : elapsed));
+      const done = t.done || !left;
+      const bar = el("i");
+      bar.style.width = `${t.total ? 100 - (100 * left) / t.total : 100}%`;
       widgetEl.append(
         el(
           "div",
-          { class: "timer" + (t.done || !left ? " done" : "") },
+          { class: "timer" + (done ? " done" : "") },
           el("span", {}, t.label || "Timer"),
-          el(
-            "span",
-            { class: "left" },
-            t.done || !left ? "Done" : clockText(left),
-          ),
+          el("span", { class: "left" }, done ? "Done" : clockText(left)),
           el(
             "button",
             {
-              "aria-label": "Dismiss timer",
+              class: "x",
+              "aria-label":
+                (done ? "Clear " : "Cancel ") + (t.label || "timer"),
               onclick: () =>
                 window.island.action({ type: "dismissTimer", id: t.id }),
             },
             "×",
           ),
-          el(
-            "div",
-            { class: "bar" },
-            el("i", { style: `width:${100 - (100 * left) / t.total}%` }),
-          ),
+          el("div", { class: "bar" }, bar),
         ),
       );
     }
   } else if (focus === "reminders") {
+    const reminders = snap.reminders || [];
     widgetEl.append(
-      el(
-        "ul",
-        {},
-        ...snap.reminders.map((r) =>
-          el(
-            "li",
+      reminders.length
+        ? el(
+            "ul",
             {},
-            el("span", {}, r.text),
-            el("span", { class: "when" }, when(r.at)),
-          ),
-        ),
-      ),
+            ...reminders.map((r) =>
+              el(
+                "li",
+                {},
+                el("span", {}, r.text),
+                el("span", { class: "when" }, when(r.at)),
+              ),
+            ),
+          )
+        : empty("No reminders"),
     );
-  } else if (focus === "music" && snap.playing) {
+  } else if (focus === "music") {
     const p = snap.playing;
     widgetEl.append(
-      el(
-        "div",
-        { class: "music" },
-        el(
-          "div",
-          { class: "info" },
-          el("b", {}, p.title || "Nothing playing"),
-          el("small", {}, [p.artist, p.app].filter(Boolean).join(" · ")),
-        ),
-        el(
-          "button",
-          {
-            "aria-label": "Previous",
-            onclick: () =>
-              window.island.action({ type: "media", key: "previous" }),
-          },
-          "⏮",
-        ),
-        el(
-          "button",
-          {
-            "aria-label": p.playing ? "Pause" : "Play",
-            onclick: () =>
-              window.island.action({ type: "media", key: "playpause" }),
-          },
-          p.playing ? "⏸" : "▶",
-        ),
-        el(
-          "button",
-          {
-            "aria-label": "Next",
-            onclick: () => window.island.action({ type: "media", key: "next" }),
-          },
-          "⏭",
-        ),
-      ),
+      !p
+        ? empty("Nothing playing")
+        : el(
+            "div",
+            { class: "music" },
+            el(
+              "div",
+              { class: "info" },
+              el("b", {}, p.title || "Nothing playing"),
+              el("small", {}, [p.artist, p.app].filter(Boolean).join(" · ")),
+            ),
+            el(
+              "button",
+              {
+                "aria-label": "Previous",
+                onclick: () =>
+                  window.island.action({ type: "media", key: "previous" }),
+              },
+              "⏮",
+            ),
+            el(
+              "button",
+              {
+                "aria-label": p.playing ? "Pause" : "Play",
+                onclick: () =>
+                  window.island.action({ type: "media", key: "playpause" }),
+              },
+              p.playing ? "⏸" : "▶",
+            ),
+            el(
+              "button",
+              {
+                "aria-label": "Next",
+                onclick: () =>
+                  window.island.action({ type: "media", key: "next" }),
+              },
+              "⏭",
+            ),
+          ),
     );
   } else if (focus === "research" && snap.research) {
     widgetEl.append(el("div", { class: "research" }, snap.research));
   }
+  // Keep the reader's place when a list or countdown re-renders.
+  widgetEl.scrollTop = scroller;
+}
+
+function hidePanel() {
+  panel.hidden = true;
+  clearTimeout(hideTimer);
+  syncTicker();
+  // A hidden panel gets no mouseleave, so let clicks through explicitly.
+  if (pointerInside) pointerInside = false;
+  window.island.action({ type: "pointer", inside: false });
 }
 
 function showPanel(seconds) {
-  panel.hidden = !(snap?.message || widgetEl.childElementCount);
   clearTimeout(hideTimer);
-  if (!panel.hidden && seconds)
+  if (!(snap?.message || widgetEl.childElementCount)) return hidePanel();
+  panel.hidden = false;
+  syncTicker();
+  if (seconds)
     hideTimer = setTimeout(function check() {
       if (pointerInside) hideTimer = setTimeout(check, 1000);
-      else {
-        panel.hidden = true;
-        window.island.action({ type: "pointer", inside: false });
-      }
+      else hidePanel();
     }, seconds * 1000);
+}
+
+function showMessage() {
+  const alert = snap.alert;
+  const alerting = !!alert && snap.message === alert.text;
+  messageEl.textContent = snap.message || "";
+  panel.classList.toggle("alert", alerting);
+  dismissEl.hidden = !alerting || alert.kind === "timer";
+}
+
+function ring() {
+  panel.classList.remove("ring");
+  void panel.offsetWidth; // restart the pulse
+  panel.classList.add("ring");
+  chime();
 }
 
 panel.addEventListener("mouseenter", () => {
@@ -493,27 +722,56 @@ panel.addEventListener("mouseleave", () => {
   pointerInside = false;
   window.island.action({ type: "pointer", inside: false });
 });
+panel.addEventListener("animationend", (e) => {
+  if (e.animationName === "ring") panel.classList.remove("ring");
+});
+dismissEl.addEventListener("click", () =>
+  window.island.action({ type: "dismissAlert" }),
+);
 
-// Count running timers down without waiting for the main process.
-setInterval(() => {
-  if (snap?.focus === "timers" && !panel.hidden) renderWidget();
-}, 1000);
+// Count running timers down without waiting for the main process, only
+// while a running timer is on screen.
+function syncTicker() {
+  const want =
+    !panel.hidden &&
+    snap?.focus === "timers" &&
+    (snap.timers || []).some((t) => !t.done);
+  if (want && !ticker) ticker = setInterval(renderWidget, 1000);
+  else if (!want && ticker) {
+    clearInterval(ticker);
+    ticker = null;
+  }
+}
 
 window.island.on((data) => {
   if (data.state) setState(data.state);
-  if (typeof data.level === "number") {
+  if (typeof data.level === "number" && !reduced) {
     s.level.target = Math.min(1, Math.max(0, data.level));
     wake();
   }
   if (data.widgets) {
     snap = data.widgets;
     received = Date.now();
-    messageEl.textContent = snap.message || "";
+    showMessage();
+    // Background refreshes update an open panel without opening it.
+    if (snap.quiet) {
+      if (!panel.hidden) {
+        renderWidget();
+        // The auto-hide timer already running stays as it is.
+        if (!(snap.message || widgetEl.childElementCount)) hidePanel();
+        else syncTicker();
+      }
+      return;
+    }
     renderWidget();
-    showPanel(snap.focus && snap.focus !== "message" ? 15 : 6);
+    const fresh = snap.alert && snap.alert.seq !== lastAlert;
+    if (snap.alert) lastAlert = snap.alert.seq;
+    showPanel(fresh ? 30 : snap.focus && snap.focus !== "message" ? 15 : 6);
+    if (fresh && !panel.hidden) ring();
   }
 });
 
+fitCanvas();
 const img = new Image();
 img.onload = () => build(img);
 img.src = "island-s.png";

@@ -162,7 +162,12 @@ class ChatCompletions {
               ? { type: "text", text: "Updated screen after your actions." }
               : prompt,
             ...(hint ? [{ type: "text", text: hint }] : []),
-            { type: "image_url", image_url: { url } },
+            // A local model may get a smaller copy. Positions are 0 to 1000
+            // on each axis, so they still match the screen.
+            {
+              type: "image_url",
+              image_url: { url: this.modelImage?.(url) ?? url },
+            },
           ];
           messages.push({ role: "user", content });
         }

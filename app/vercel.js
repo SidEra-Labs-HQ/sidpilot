@@ -62,6 +62,64 @@ function loopback(url) {
   }
 }
 
+function electronImage() {
+  // Outside Electron (the CLI and tests) require("electron") resolves to the
+  // npm launcher, which can start downloading Electron. Never touch it there.
+  if (!process.versions.electron) return null;
+  try {
+    return require("electron").nativeImage || null;
+  } catch {
+    return null;
+  }
+}
+
+// A CPU vision model spends most of each step reading the screenshot, and the
+// cost grows with its area. Positions use 0 to 1000 on each axis, so a smaller
+// image still maps to the same screen pixels. 0 keeps the full image.
+const localImageSide = 1024;
+function localSide(env = process.env) {
+  const raw = String(env.SIDPILOT_LOCAL_IMAGE_SIDE ?? "").trim();
+  if (!raw) return localImageSide;
+  const side = Number(raw);
+  if (side === 0) return 0;
+  return Number.isInteger(side) && side >= 256 && side <= 4096
+    ? side
+    : localImageSide;
+}
+
+// A runaway reply on a CPU can take minutes. A full batch of actions fits
+// well within this. A cut-off reply is rejected, never run.
+const localReplyTokens = 768;
+function localMaxTokens(env = process.env) {
+  const raw = String(env.SIDPILOT_LOCAL_MAX_TOKENS ?? "").trim();
+  const n = Number(raw);
+  return raw && Number.isInteger(n) && n >= 256 && n <= 32768
+    ? n
+    : localReplyTokens;
+}
+
+// Shrink a screenshot data URL so its longest side is at most `side`.
+// Returns the original when it is already small enough, the encoder is
+// missing or the image cannot be read.
+function shrinkImage(url, side, image = electronImage()) {
+  if (!side || typeof url !== "string" || !url.startsWith("data:image/"))
+    return url;
+  if (!image) return url;
+  try {
+    const source = image.createFromDataURL(url);
+    const { width, height } = source.getSize();
+    if (!width || !height || Math.max(width, height) <= side) return url;
+    const scaled =
+      width >= height
+        ? source.resize({ width: side, quality: "good" })
+        : source.resize({ height: side, quality: "good" });
+    if (scaled.isEmpty?.()) return url;
+    return "data:image/jpeg;base64," + scaled.toJPEG(80).toString("base64");
+  } catch {
+    return url;
+  }
+}
+
 class CustomGateway extends WhisperGateway {
   static label = "Custom gateway";
 
@@ -76,7 +134,17 @@ class CustomGateway extends WhisperGateway {
       // every action. On a CPU that is the difference between about a second
       // and several minutes. Set SIDPILOT_LOCAL_THINKING=1 to leave it on.
       this.noThinking = process.env.SIDPILOT_LOCAL_THINKING !== "1";
+      this.imageSide = localSide();
+      // A thinking pass needs room, so only cap replies without one.
+      if (this.noThinking) this.maxTokens = localMaxTokens();
     }
+  }
+  // Only the copy sent to the model is smaller. Control checks still see the
+  // full frame.
+  modelImage(url) {
+    return this.imageSide
+      ? shrinkImage(url, this.imageSide, this.imageEncoder ?? electronImage())
+      : url;
   }
   options() {
     return {
@@ -84,8 +152,17 @@ class CustomGateway extends WhisperGateway {
       ...(this.noThinking
         ? { chat_template_kwargs: { enable_thinking: false } }
         : {}),
+      ...(this.maxTokens ? { max_tokens: this.maxTokens } : {}),
     };
   }
 }
 
-module.exports = { Vercel, CustomGateway, WhisperGateway, gatewayModels };
+module.exports = {
+  Vercel,
+  CustomGateway,
+  WhisperGateway,
+  gatewayModels,
+  shrinkImage,
+  localSide,
+  localMaxTokens,
+};

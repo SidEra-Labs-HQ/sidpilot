@@ -43,6 +43,10 @@ class Widgets extends EventEmitter {
     this.research = null;
     this.message = null;
     this.focus = null; // which widget the island shows expanded
+    // The latest timer or reminder that went off, until it is dismissed.
+    // seq lets the island ring once per alert, not once per snapshot.
+    this.alert = null;
+    this.alertSeq = 0;
     this.nextId = 1;
     this.handles = new Map();
     this.load();
@@ -88,6 +92,7 @@ class Widgets extends EventEmitter {
     return {
       focus: this.focus,
       message: this.message,
+      alert: this.alert && { ...this.alert },
       lists: Object.fromEntries(
         Object.entries(this.lists).map(([k, v]) => [
           k,
@@ -114,9 +119,28 @@ class Widgets extends EventEmitter {
         : null,
     };
   }
-  changed(focus) {
+  changed(focus, { quiet = false } = {}) {
     if (focus !== undefined) this.focus = focus;
-    this.emit("change", this.snapshot());
+    const snapshot = this.snapshot();
+    // A quiet change (now playing, polled in the background) refreshes an
+    // open panel but doesn't open it.
+    if (quiet) snapshot.quiet = true;
+    this.emit("change", snapshot);
+  }
+  raise(kind, text, id) {
+    this.alert = { seq: ++this.alertSeq, kind, text, id, at: this.now() };
+  }
+  // Drops the alert banner, and its message if nothing replaced it.
+  clearAlert(kind, id) {
+    if (!this.alert || (kind && this.alert.kind !== kind)) return false;
+    if (id !== undefined && this.alert.id !== id) return false;
+    if (this.message === this.alert.text) this.message = null;
+    this.alert = null;
+    return true;
+  }
+  // The island's "×" on an alert banner.
+  dismissAlert() {
+    if (this.clearAlert()) this.changed();
   }
   say(text, focus = "message") {
     this.message = clip(text);
@@ -219,7 +243,8 @@ class Widgets extends EventEmitter {
     if (!t) return;
     t.done = true;
     this.handles.delete(id);
-    this.message = (t.label || "Timer") + " done";
+    this.message = "Timer done" + (t.label ? " · " + t.label : "");
+    this.raise("timer", this.message, id);
     this.emit("alert", { kind: "timer", text: this.message });
     this.changed("timers");
   }
@@ -231,6 +256,7 @@ class Widgets extends EventEmitter {
     }
     const n = this.timers.length;
     this.timers = [];
+    this.clearAlert("timer");
     this.say(n ? "Timers cancelled" : "No timers running");
   }
   dismissTimer(id) {
@@ -240,6 +266,7 @@ class Widgets extends EventEmitter {
     if (h) this.clearTimer(h);
     this.handles.delete(id);
     this.timers.splice(i, 1);
+    this.clearAlert("timer", id);
     this.changed(this.timers.length ? "timers" : null);
   }
 
@@ -278,9 +305,10 @@ class Widgets extends EventEmitter {
     this.reminders = this.reminders.filter((x) => x.id !== id);
     this.handles.delete(id);
     this.save();
-    this.message = r.text;
+    this.message = "Reminder · " + r.text;
+    this.raise("reminder", this.message, id);
     this.emit("alert", { kind: "reminder", text: r.text });
-    this.changed("message");
+    this.changed("reminders");
   }
   clearReminders() {
     for (const r of this.reminders) {
@@ -290,6 +318,7 @@ class Widgets extends EventEmitter {
     }
     const n = this.reminders.length;
     this.reminders = [];
+    this.clearAlert("reminder");
     this.save();
     this.say(n ? "Reminders cleared" : "No reminders");
   }
@@ -306,7 +335,7 @@ class Widgets extends EventEmitter {
           playing: !!info.playing,
         }
       : null;
-    if (!same) this.changed();
+    if (!same) this.changed(undefined, { quiet: true });
   }
 
   dispose() {
