@@ -2,7 +2,7 @@
 //   1. rules (instant, no model),
 //   2. the small local model rewrites the request into a rule command,
 //   3. otherwise the request goes on to the screen-reading agent.
-const { parse } = require("./intents");
+const { parse, risky } = require("./intents");
 
 class Assistant {
   constructor({ catalog, actions, brain = null, now = () => Date.now() }) {
@@ -45,11 +45,24 @@ class Assistant {
 // Short everyday requests are worth a quick small-model try. Requests that
 // clearly talk about the screen go straight to the vision agent.
 function looksLikeOurs(text) {
-  const t = String(text).toLowerCase();
+  const t = String(text).toLowerCase().replace(/[’']/g, "");
   if (t.length > 160) return false;
-  return !/\b(click|press the|button|this (?:page|window|screen|error|tab)|on (?:the |my )?screen|scroll|select|highlight|drag|type (?:in|into)|fill (?:in|out)|tick|checkbox|menu)\b/.test(
+  if (needsData(t)) return false;
+  // Typing, running, deleting or moving things: the screen agent asks first.
+  if (risky.test(t)) return false;
+  return !/\b(click|press the|button|this (?:page|window|screen|error|tab|email|message|document)|on (?:the |my )?screen|scroll|select|highlight|drag|type (?:in|into)|type .+ (?:in|into)|fill (?:in|out)|tick|checkbox|menu|field|box|cursor)\b/.test(
     t,
   );
 }
 
-module.exports = { Assistant, looksLikeOurs };
+// Questions about the user's own data that the assistant can't read (their
+// calendar, messages, mail). They go to the screen agent rather than to a
+// guess like "open calendar".
+function needsData(text) {
+  const t = String(text).toLowerCase().replace(/[’']/g, "");
+  return /^(?:(?:hey |ok |okay )?(?:sid\s*pilot|sid)?[, ]*)?(?:whats|what is|what do i have|what have i got|do i have|have i got|any|anything|read|who|how many|did|is there|are there|when is|when s)\b.*\b(?:calendar|schedule|agenda|meetings?|appointments?|events?|e ?mails?|inbox|messages?|texts?|notifications?|dms?|missed calls?|voicemails?)\b|\b(?:texted|messaged|emailed|called|mailed|pinged) me\b/.test(
+    t,
+  );
+}
+
+module.exports = { Assistant, looksLikeOurs, needsData };

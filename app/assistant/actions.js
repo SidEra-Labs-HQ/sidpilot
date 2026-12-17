@@ -103,6 +103,23 @@ class Actions {
   // Returns a short sentence for the island.
   async run(intent, { signal } = {}) {
     const w = this.widgets;
+    if (intent.intent === "multi") {
+      // Every part was understood before the first one runs.
+      const parts = Array.isArray(intent.parts) ? intent.parts : [];
+      if (
+        !parts.length ||
+        parts.length > 3 ||
+        parts.some((p) => !p || p.intent === "multi" || p.intent === "research")
+      )
+        throw Error("Can't do these together.");
+      const said = [];
+      for (const part of parts) {
+        if (signal?.aborted) throw Error("Stopped.");
+        said.push(await this.run(part, { signal }));
+      }
+      w.say(said.filter(Boolean).join(" · ").slice(0, 160));
+      return w.message;
+    }
     switch (intent.intent) {
       case "time":
         w.say(timeText(this.now(), this.now()));
@@ -118,9 +135,13 @@ class Actions {
         return w.message;
       case "open.app": {
         const app = intent.app;
-        if (app.link) await this.openPath(app.link);
-        else if (/^[a-z-]+:/.test(app.run)) await this.openExternal(app.run);
-        else await this.launch(app.run);
+        // A Start-menu shortcut opens as a file; never as a command line.
+        if (app.link) {
+          if (!/\.lnk$/i.test(app.link))
+            throw Error("Only Start menu shortcuts open.");
+          await this.openPath(app.link);
+        } else if (/^[a-z-]+:/.test(app.run)) await this.openExternal(app.run);
+        else await this.launch(app.run, app.id);
         w.say("Opening " + app.label);
         return w.message;
       }

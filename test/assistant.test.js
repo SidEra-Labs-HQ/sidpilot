@@ -271,7 +271,10 @@ test("a broken small model hands over instead of failing", async () => {
     },
   };
   const a = new Assistant({ catalog, actions, brain, now: () => now });
-  assert.deepEqual(await a.handle("crank it up a bit"), { handled: false });
+  assert.equal(parse("put the tunes on blast", { catalog, now }), null);
+  assert.deepEqual(await a.handle("put the tunes on blast"), {
+    handled: false,
+  });
 });
 
 test("research reads results and summarises with sources", async () => {
