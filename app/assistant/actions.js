@@ -4,6 +4,7 @@
 // or search URLs with the words encoded.
 const { readdirSync } = require("node:fs");
 const path = require("node:path");
+const { watchUrl } = require("./youtube");
 
 // Windows virtual-key codes for the media keys.
 const vk = {
@@ -80,6 +81,7 @@ class Actions {
     launch,
     pressVk,
     research,
+    findVideo,
     fileRoots = [],
     now = () => Date.now(),
   }) {
@@ -91,6 +93,7 @@ class Actions {
       launch,
       pressVk,
       research,
+      findVideo,
       fileRoots,
       now,
     });
@@ -156,6 +159,25 @@ class Actions {
         w.say("Searching " + intent.query);
         return w.message;
       case "play":
+        if (intent.service === "youtube" && this.findVideo) {
+          // Open the video itself, so the browser starts playing it.
+          let found = null;
+          try {
+            found = await this.findVideo(intent.query, {
+              latest: Boolean(intent.latest),
+              signal,
+            });
+          } catch {
+            // Offline or YouTube changed: fall back to the results page.
+          }
+          if (found) {
+            await this.openExternal(watchUrl(found.id));
+            w.say(
+              found.title ? "Playing " + found.title : "Playing on YouTube",
+            );
+            return w.message;
+          }
+        }
         await this.openExternal(
           intent.service === "spotify"
             ? "spotify:search:" + encodeURIComponent(intent.query.slice(0, 200))

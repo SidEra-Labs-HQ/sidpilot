@@ -642,12 +642,49 @@ function safe(intent, text) {
   return intent;
 }
 
+const newest = String.raw`(?:most recent|latest|newest|new|last|recent)`;
+const videoLead = String.raw`(?:(?:open|go to|launch|pull up)\s+youtube\s*,?\s+(?:and\s+|then\s+|and then\s+)?)?`;
+const andThen = String.raw`\s*,?\s+(?:and\s+|then\s+|and then\s+)+`;
+const playVerb = String.raw`(?:play|watch|put on|open)`;
+const onYoutube = String.raw`(?:\s+on youtube)?$`;
+const latestPatterns = [
+  new RegExp(
+    `^${videoLead}(?:search(?: for)?|look up|find)\\s+(.+?)${andThen}${playVerb}\\s+(?:the|their|his|her)\\s+${newest}\\s+(?:video|upload|one)${onYoutube}`,
+  ),
+  new RegExp(
+    `^${videoLead}${playVerb}\\s+(?:the\\s+)?${newest}\\s+(.+?)\\s+(?:video|upload)${onYoutube}`,
+  ),
+  new RegExp(
+    `^${videoLead}${playVerb}\\s+(.+?)(?:'s|s')\\s+${newest}\\s+(?:video|upload)${onYoutube}`,
+  ),
+];
+
+function latestVideo(raw) {
+  const text = raw
+    .toLowerCase()
+    .replace(/[?.!]+$/, "")
+    .replace(/^(?:(?:can|could|would) you\s+|please\s+|hey\s+)+/, "")
+    .trim();
+  for (const pattern of latestPatterns) {
+    const m = pattern.exec(text);
+    if (!m) continue;
+    const query = m[1].replace(/^(?:the|a)\s+/, "").trim();
+    if (!query || query.length > 80 || deictic.test(query)) return null;
+    return { intent: "play", service: "youtube", query, latest: true };
+  }
+  return null;
+}
+
 // One request, or a compound one ("set a timer for 5 minutes and add eggs
 // to my shopping list") whose every part the rules understand. If any part
 // isn't understood, the whole request is parsed as one, or handed over.
 function parse(input, options = {}, depth = 0) {
   const raw = String(input).trim();
   if (!raw || raw.length > 300) return null;
+  // "open youtube and search for mrbeast and play the most recent video",
+  // "play the latest mkbhd video", "play mrbeast's newest video": one play.
+  const latest = latestVideo(raw);
+  if (latest) return latest;
   // "open youtube and search for X" is one YouTube search.
   const site =
     /^(?:(?:can|could) you\s+|please\s+)?(?:open|go to|launch|start|pull up)\s+(youtube|spotify)\s*,?\s+(?:and\s+|then\s+|and then\s+)?(search(?: for)?|look up|find|play|put on)\s+(.+?)[?.!]*$/i.exec(

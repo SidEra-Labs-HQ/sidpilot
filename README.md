@@ -143,7 +143,9 @@ setx SIDPILOT_VISION_MMPROJ "C:\path\to\mmproj-F16.gguf"
 setx SIDPILOT_LOCAL_ONLY 1
 ```
 
-On a 4-core laptop CPU with no usable GPU (i7-6820HQ), quick requests take about 0.2 ms with the rules and about 1 s with Qwen3.5-2B. A screen step with Qwen3.5-4B takes about 30 s on a fresh 768-pixel screenshot (`SIDPILOT_LOCAL_IMAGE_SIDE=768`) and about 50 s at the default 1024. Both found the right control on test screens. Voice in this mode needs a local Whisper server (see [docs/local.md](docs/local.md)).
+On a 4-core laptop CPU with no usable GPU (i7-6820HQ), quick requests take about 0.2 ms with the rules and about 1 s with Qwen3.5-2B. A screen step with Qwen3.5-4B takes about 30 s on a fresh 768-pixel screenshot (`SIDPILOT_LOCAL_IMAGE_SIDE=768`) and about 50 s at the default 1024. Both found the right control on test screens. Asked through the real agent tool, Qwen3.5-4B answered with a correct click step in 30–60 s.
+
+"Play X on YouTube" and "open YouTube, search for X and play the most recent video" don't need the screen: SidPilot finds the video on YouTube's public search or channel page in about 1 s and opens it in your default browser, where it starts playing. If YouTube can't be reached it opens the search results instead. Voice in this mode needs a local Whisper server (see [docs/local.md](docs/local.md)).
 
 Grade it on 50 everyday requests with `node scripts/eval-daily.js --small` (add `--research` for one live research task).
 

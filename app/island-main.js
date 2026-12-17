@@ -6,6 +6,7 @@ const { spawn } = require("node:child_process");
 const { Catalog, startMenu } = require("./assistant/catalog");
 const { Widgets } = require("./assistant/widgets");
 const { Actions } = require("./assistant/actions");
+const { findVideo } = require("./assistant/youtube");
 const { Brain } = require("./assistant/brain");
 const { Assistant } = require("./assistant");
 const { Researcher, localAsk } = require("./assistant/research");
@@ -70,6 +71,7 @@ function start({
   const actions = new Actions({
     widgets,
     openExternal: (url) => shell.openExternal(url),
+    findVideo: (query, options) => findVideo(query, options),
     openPath: async (p) => {
       const error = await shell.openPath(p);
       if (error) throw Error(error);
