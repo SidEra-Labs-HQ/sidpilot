@@ -91,10 +91,13 @@ function clock(text, now) {
     if (half === "pm" && h < 12) h += 12;
     if (half === "am" && h === 12) h = 0;
     const evening =
-      /\b(?:tonight|this evening|in the evening|this afternoon|in the afternoon)\b/.test(
+      /\b(?:tonight|this evening|in the evening|this afternoon|in the afternoon|tomorrow (?:evening|night|afternoon))\b/.test(
         text,
       );
-    const morning = /\b(?:this morning|in the morning)\b/.test(text);
+    const morning =
+      /\b(?:this morning|in the morning|tomorrow morning|morning at)\b/.test(
+        text,
+      );
     if (!half && h < 12 && evening) h += 12;
     else if (!half && h < 12 && !morning) {
       // "at 6" means the next 6 o'clock: morning if it's still ahead, else evening.
@@ -135,8 +138,8 @@ function listName(raw) {
     .replace(/^(?:my|the|our)\s+/, "")
     .replace(/\s+list$/, "")
     .trim();
-  if (/^(?:grocery|groceries)$/.test(n)) return "shopping";
   if (/^(?:to do|to-do|todos)$/.test(n)) return "todo";
+  if (n === "groceries") return "grocery";
   return n || "list";
 }
 
@@ -145,7 +148,7 @@ const notGroceries =
   /^(?:time|money|cash|battery|charge|space|storage|memory|disk|data|ideas?|options|patience|luck|energy|help|people|info|information|details|sleep|practice|curiosity|work|friends|steam|breath|power|gas|fuel|petrol|credits?|tokens?|things|stuff|excuses|here|town|the office|office|road|room)\b/;
 
 const polite =
-  /^(?:(?:hey|hi|ok|okay|yo)\s+)?(?:sid\s*pilot|sid)?[,\s]*(?:(?:can|could|would|will) you(?: please)?\s+|please\s+|(?:i want|i need) you to\s+|i(?:d| would) like (?:you )?to\s+|i want to\s+|go ahead and\s+|just\s+|quickly\s+|(?:lets|let us)\s+)*/;
+  /^(?:(?:hey|hi|ok|okay|yo)\s+)?(?:sid\s*pilot|sid)?[,\s]*(?:(?:can|could|would|will) (?:you|u)(?: please| pls)?\s+|(?:please|pls|plz)\s+|i wanna\s+|(?:i want|i need) you to\s+|i(?:d| would) like (?:you )?to\s+|i want to\s+|go ahead and\s+|just\s+|quickly\s+|(?:lets|let us)\s+)*/;
 
 // A screen or chat request that only looks like an everyday command.
 const deictic =
@@ -153,7 +156,7 @@ const deictic =
 
 const dur = String.raw`(?:${num}\s*${unit})(?:\s*(?:and\s+)?(?:${num}\s*${unit}|a half))*`;
 
-function parse(input, { catalog, now = Date.now() } = {}) {
+function parseOne(input, { catalog, now = Date.now() } = {}) {
   const raw = String(input).trim();
   if (!raw || raw.length > 300) return null;
   // Keep case and punctuation for list items and reminder text; match on a
@@ -170,6 +173,7 @@ function parse(input, { catalog, now = Date.now() } = {}) {
       /(?:,?\s+(?:please|thanks|thank you|for me|real quick|quickly|right now|now|ok|okay))+$/,
       "",
     )
+    .replace(/\bto-do\b/g, "todo")
     .replace(/\bhalf an? hour\b/g, "30 minutes")
     .replace(/\b(?:a )?quarter (?:of an )?hour\b/g, "15 minutes")
     .trim();
@@ -193,12 +197,16 @@ function parse(input, { catalog, now = Date.now() } = {}) {
   let m;
   if (
     (m =
-      /^(?:cancel|stop|delete|clear|remove)\s+(?:the\s+|my\s+|all\s+)?timers?$/.exec(
+      /^(?:cancel|stop|delete|clear|remove|kill|end|turn off)\s+(?:all\s+)?(?:of\s+)?(?:the\s+|my\s+)?(?:all\s+)?timers?$/.exec(
         text,
       ))
   )
     return { intent: "timer.cancel" };
-  if (/^(?:how much time is left|time left|hows? (?:my|the) timer)$/.test(text))
+  if (
+    /^(?:how much (?:time is |time s |)left(?: on (?:my|the) timers?)?|time left(?: on (?:my|the) timers?)?|hows? (?:my|the) timers?(?: doing| going)?|how long (?:is )?left(?: on (?:my|the) timers?)?|(?:show|check) (?:me )?(?:my |the )?timers?)$/.test(
+      text,
+    )
+  )
     return { intent: "timer.show" };
   // "give me 9 minutes", "I'm boiling pasta, give me 9 minutes". A bare
   // "give me a minute" is chat, so it needs a real number.
@@ -280,7 +288,7 @@ function parse(input, { catalog, now = Date.now() } = {}) {
           " ",
         )
         .replace(
-          /\b(?:tomorrow|tonight|this (?:morning|afternoon|evening)|in the (?:morning|afternoon|evening))\b/g,
+          /\b(?:tomorrow (?:morning|afternoon|evening|night)|tomorrow|tonight|this (?:morning|afternoon|evening)|in the (?:morning|afternoon|evening))\b/g,
           " ",
         )
         .replace(/\s+/g, " ")
@@ -373,13 +381,13 @@ function parse(input, { catalog, now = Date.now() } = {}) {
   )
     return { intent: "media", key: "playpause" };
   if (
-    /^(?:next|skip|next (?:one|song|track|video)|skip (?:it|this one|that one|(?:this |the )?(?:song|track))|(?:play|go to) the next (?:one|song|track)|(?:play )?(?:a )?(?:different|another) song|change the song)$/.test(
+    /^(?:next|skip|next (?:one|song|track|video)|skip (?:it|this one|that one|(?:this |the )?(?:song|track))|(?:play|go to|skip to)(?: the)? next (?:one|song|track|video)|(?:play )?(?:a )?(?:different|another) song|change the song)$/.test(
       text,
     )
   )
     return { intent: "media", key: "next" };
   if (
-    /^(?:previous|back|last|go back a|play the previous|previous (?:song|track|one)|last (?:song|track)|go back (?:a|one) (?:song|track)|(?:play )?the (?:previous|last) (?:one|song|track) again|play (?:that|the last) (?:one|song) again)(?: (?:song|track))?$/.test(
+    /^(?:previous|back|last|go back a|play the previous|previous (?:song|track|one)|last (?:song|track)|go back (?:a|one) (?:song|track)|(?:go back to|play|go to|back to)(?: the)? (?:previous|last) (?:one|song|track|video)|(?:play )?the (?:previous|last) (?:one|song|track) again|play (?:that|the last) (?:one|song) again)(?: (?:song|track))?$/.test(
       text,
     )
   )
@@ -499,6 +507,31 @@ function parse(input, { catalog, now = Date.now() } = {}) {
     !/^(?:my|me|you|yourself)\b/.test(m[1])
   )
     return { intent: "research", topic: m[1].replace(/^the\s+/, "") };
+  // "compare the top scooters on price and write me a summary"
+  if (
+    ((m =
+      /^(?:compare|summari[sz]e|give me (?:a |an )?(?:summary|overview|comparison) of)\s+(.+?)(?:\s+and\s+(?:give|write|make|send|get)\s+(?:me\s+)?(?:a\s+)?(?:short |quick |brief )?(?:summary|report|overview|rundown|comparison))?$/.exec(
+        text,
+      )) ||
+      (m =
+        /^(?:find|look for|look up|check)\s+(.+?)\s+and\s+(?:give|write|make|send|get)\s+(?:me\s+)?(?:a\s+)?(?:short |quick |brief )?(?:summary|report|overview|rundown|comparison)$/.exec(
+          text,
+        ))) &&
+    !deictic.test(m[1]) &&
+    !/^(?:my|me|you|yourself|what|it)\b/.test(m[1]) &&
+    m[1].split(" ").length >= 2
+  )
+    return { intent: "research", topic: m[1].replace(/^the\s+/, "") };
+  // "whats the cricket score"
+  if (
+    (m =
+      /^(?:whats|what is|what are|check|show me|tell me|get me)\s+(?:the\s+)?(?:latest\s+|live\s+|current\s+)?((?:[a-z0-9]+\s+){1,3})scores?(?:\s+(?:today|now|right now))?$/.exec(
+        text,
+      )) &&
+    !deictic.test(m[1]) &&
+    !/^(?:my|your|our|credit)\b/.test(m[1])
+  )
+    return { intent: "search", query: m[1].trim() + " score", engine: "web" };
   if (
     (m =
       /^(?:search|look up|google|find)\s+(?:on\s+)?youtube\s+for\s+(.+)$/.exec(
@@ -543,8 +576,20 @@ function parse(input, { catalog, now = Date.now() } = {}) {
 
   // --- Opening apps and websites
   if (
+    catalog &&
     (m =
-      /^(?:open up|open|launch|start up|start|run|go to|bring up|pull up|fire up|boot up|show me|take me to|visit|load|get me to|head to|navigate to)\s+(.+?)(?:\s+(?:for me|now|app|application|program))?$/.exec(
+      /^(?:watch|stream|see)\s+(?:something|anything|a movie|a show|movies|shows|stuff|tv)\s+on\s+([a-z ]+)$/.exec(
+        text,
+      ))
+  ) {
+    const site = catalog.site(m[1]);
+    if (site) return { intent: "open.site", name: m[1], url: site };
+    const app = catalog.app(m[1], { fuzzy: false });
+    if (app) return { intent: "open.app", name: app.label, app };
+  }
+  if (
+    (m =
+      /^(?:open up|open|opn|oepn|opne|launch|lauch|lanch|start up|start|run|go to|bring up|pull up|fire up|boot up|show me|take me to|visit|load|get me to|head to|navigate to)\s+(.+?)(?:\s+(?:for me|now|app|application|program))?$/.exec(
         text,
       ))
   ) {
@@ -556,7 +601,8 @@ function parse(input, { catalog, now = Date.now() } = {}) {
         /^(?:go to|visit|take me to|load|get me to|head to|navigate to)\b/.test(
           text,
         );
-      for (const fuzzy of [false, true]) {
+      // Close spellings only for a short name, never "x and y".
+      for (const fuzzy of / and /.test(target) ? [false] : [false, true]) {
         const site = catalog.site(target, { fuzzy });
         const app = catalog.app(target, { fuzzy });
         if (web && site)
@@ -579,4 +625,71 @@ function parse(input, { catalog, now = Date.now() } = {}) {
   return null;
 }
 
-module.exports = { parse, duration, clock, items };
+// Requests to type, run, delete or change things on the computer belong to
+// the screen agent, which asks first. The fast path never opens an app,
+// site or file for one of them.
+const risky =
+  /\b(?:type|typing|enter|format|delete|erase|wipe|execute|uninstall|install|kill|shut ?down|reboot|restart|move|rename|copy|paste|sudo|rm|del|rmdir|chmod)\b/;
+const guarded = new Set(["open.app", "open.site", "file.find"]);
+// The start of another instruction after "and" or "then".
+const command =
+  /^(?:please\s+)?(?:click|tap|press|hit|type|write|enter|select|choose|pick|scroll|close|quit|exit|open|go|launch|run|start|delete|remove|erase|send|reply|fill|save|move|copy|paste|drag|drop|turn|switch|change|play|pause|search|find|look|add|put|remind|set|show|tell|read|check|install|uninstall|format|restart|shut|log|sign|download|upload|share|print|rename|mute|unmute|skip|cancel|stop)\b/i;
+
+function safe(intent, text) {
+  if (!intent) return null;
+  const t = String(text).toLowerCase();
+  if (guarded.has(intent.intent) && risky.test(t)) return null;
+  return intent;
+}
+
+// One request, or a compound one ("set a timer for 5 minutes and add eggs
+// to my shopping list") whose every part the rules understand. If any part
+// isn't understood, the whole request is parsed as one, or handed over.
+function parse(input, options = {}, depth = 0) {
+  const raw = String(input).trim();
+  if (!raw || raw.length > 300) return null;
+  // "open youtube and search for X" is one YouTube search.
+  const site =
+    /^(?:(?:can|could) you\s+|please\s+)?(?:open|go to|launch|start|pull up)\s+(youtube|spotify)\s*,?\s+(?:and\s+|then\s+|and then\s+)?(search(?: for)?|look up|find|play|put on)\s+(.+?)[?.!]*$/i.exec(
+      raw,
+    );
+  if (site) {
+    const [, where, verb, what] = site;
+    const command =
+      where.toLowerCase() === "spotify"
+        ? `play ${what} on spotify`
+        : /^(?:play|put on)$/i.test(verb)
+          ? `play ${what} on youtube`
+          : `search youtube for ${what}`;
+    const one = parseOne(command, options);
+    if (one) return one;
+  }
+  if (depth < 2) {
+    for (const sep of raw.matchAll(
+      /\s*,?\s+(?:and then|and also|and|then|also)\s+|\s*;\s*/gi,
+    )) {
+      const left = raw.slice(0, sep.index);
+      const right = raw.slice(sep.index + sep[0].length);
+      // "... and write me a summary" belongs to a research request.
+      if (
+        /^(?:write|give|make|send|get)\s+(?:me\s+)?(?:a\s+)?(?:\w+\s+)?(?:summary|report|overview|rundown|comparison)\b|^summari[sz]e\b/i.test(
+          right,
+        )
+      )
+        continue;
+      const first = safe(parseOne(left, options), left);
+      if (!first) continue;
+      const rest = parse(right, options, depth + 1);
+      // "set a timer and click the button": doing half is worse than asking.
+      if (!rest && command.test(right)) return null;
+      if (!rest) continue;
+      return {
+        intent: "multi",
+        parts: [first, ...(rest.intent === "multi" ? rest.parts : [rest])],
+      };
+    }
+  }
+  return safe(parseOne(raw, options), raw);
+}
+
+module.exports = { parse, duration, clock, items, risky };

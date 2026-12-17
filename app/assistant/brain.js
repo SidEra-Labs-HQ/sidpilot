@@ -2,7 +2,7 @@
 // understands into one plain command that the rule parser accepts, or says
 // "screen" when the request needs to see the screen. The rule parser then
 // checks that command, so the model can only choose what the rules allow.
-const { parse } = require("./intents");
+const { parse, risky } = require("./intents");
 
 // Kept short: every token here is read on each cold request, and small
 // computers read prompts slowly. App names are matched loosely by the rules,
@@ -112,6 +112,8 @@ class Brain {
   }
   // Returns { intent, ... } from the rules, { intent: "screen" }, or null.
   async understand(text, { now = Date.now(), signal } = {}) {
+    // Never ask the model to rephrase a request to type, run or delete.
+    if (risky.test(String(text).toLowerCase())) return null;
     const command = await this.rewrite(text, signal);
     const c = command.toLowerCase();
     if (!c || c === "none") return null;
@@ -119,7 +121,12 @@ class Brain {
     // A copied placeholder such as "play <song> on spotify" is not a request.
     if (/[<>{}\n]/.test(command)) return null;
     const parsed = parse(command, { catalog: this.catalog, now });
-    return parsed ? { ...parsed, via: "small", command } : null;
+    if (!parsed) return null;
+    // A shell is opened only when the user names it, never on a model's guess.
+    const parts = parsed.intent === "multi" ? parsed.parts : [parsed];
+    if (parts.some((p) => p.intent === "open.app" && p.app?.id === "terminal"))
+      return null;
+    return { ...parsed, via: "small", command };
   }
 }
 

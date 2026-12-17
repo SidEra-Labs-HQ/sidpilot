@@ -84,7 +84,7 @@ const positives = [
   ],
   [
     "put apples on my grocery list",
-    { intent: "list.add", list: "shopping", items: ["apples"] },
+    { intent: "list.add", list: "grocery", items: ["apples"] },
   ],
   ["add call the bank to my to do list", { intent: "list.add", list: "todo" }],
   // media and volume
@@ -122,6 +122,25 @@ const positives = [
     { intent: "research", topic: "electric scooters" },
   ],
   ["got the time", { intent: "time" }],
+  ["pls set a timer for 3 mins", { intent: "timer.start", seconds: 180 }],
+  ["kill all my timers", { intent: "timer.cancel" }],
+  ["how long is left on the timer", { intent: "timer.show" }],
+  ["skip to the next track", { intent: "media", key: "next" }],
+  [
+    "remind me tomorrow evening at 7 to call grandma",
+    { intent: "reminder.add", text: "call grandma", at: "19:00" },
+  ],
+  ["add stamps to the to-do list", { intent: "list.add", list: "todo" }],
+  ["oepn paint", { intent: "open.app", name: "Paint" }],
+  ["watch a movie on netflix", { intent: "open.site" }],
+  [
+    "whats the latest football score",
+    { intent: "search", query: "football score" },
+  ],
+  [
+    "compare iphone and pixel cameras and give me a short report",
+    { intent: "research", topic: "iphone and pixel cameras" },
+  ],
   ["whats today", { intent: "date" }],
 ];
 
@@ -191,6 +210,17 @@ const negatives = [
   "read my latest email",
   "any new messages",
   "who texted me",
+  // typing, running, deleting: the screen agent asks first
+  "run cmd and type format c:",
+  "open notepad and type hello",
+  "delete everything in my downloads folder",
+  "open my downloads folder and delete the old files",
+  "launch powershell and execute the script",
+  "open the terminal then type shutdown",
+  "move my photos to the desktop",
+  "whats my credit score",
+  "summarize this",
+  "compare these two windows",
 ];
 
 test("screen requests, chat and data questions are not taken", () => {
@@ -374,4 +404,107 @@ test("malicious model output never becomes an action", async () => {
       `${replies[k]} -> ${JSON.stringify(got)}`,
     );
   }
+});
+
+test("compound requests run every part, or none", async () => {
+  const got = parse(
+    "set a timer for 5 minutes and add eggs to my shopping list",
+    { catalog, now },
+  );
+  assert.equal(got.intent, "multi");
+  assert.deepEqual(
+    got.parts.map((p) => p.intent),
+    ["timer.start", "list.add"],
+  );
+  const three = parse(
+    "pause the music, then set a timer for 10 minutes and remind me at 5 to call dad",
+    { catalog, now },
+  );
+  assert.deepEqual(
+    three.parts.map((p) => p.intent),
+    ["media", "timer.start", "reminder.add"],
+  );
+  // Not compound: "and" inside one request.
+  assert.equal(
+    parse("set a timer for 1 hour and 30 minutes", { catalog, now }).seconds,
+    5400,
+  );
+  assert.deepEqual(
+    parse("add salt and pepper to my shopping list", { catalog, now }).items,
+    ["salt", "pepper"],
+  );
+  // One unknown part hands the whole request over.
+  assert.equal(
+    parse("set a timer for 5 minutes and click the blue button", {
+      catalog,
+      now,
+    }),
+    null,
+  );
+  assert.equal(parse("open calculator and type 2+2", { catalog, now }), null);
+  // "open youtube and search for X" is one YouTube search.
+  const yt = parse("open youtube and search for lofi beats", { catalog, now });
+  assert.deepEqual(
+    [yt.intent, yt.engine, yt.query],
+    ["search", "youtube", "lofi beats"],
+  );
+  const sp = parse("open spotify and play coldplay", { catalog, now });
+  assert.deepEqual([sp.intent, sp.service], ["play", "spotify"]);
+
+  const { calls, actions, widgets } = fakeActions();
+  const a = new Assistant({ catalog, actions, now: () => now });
+  const r = await a.handle(
+    "add milk to shopping list and remind me at 5 to pick up the kids",
+  );
+  assert.equal(r.handled, true);
+  const s = widgets.snapshot();
+  assert.deepEqual(
+    s.lists.shopping.map((i) => i.text),
+    ["Milk"],
+  );
+  assert.equal(s.reminders.length, 1);
+  assert.equal(calls.length, 0);
+  // A forged compound with a bad part fails before anything runs.
+  await assert.rejects(
+    actions.run({
+      intent: "multi",
+      parts: [{ intent: "timer.start", seconds: 60 }, { intent: "multi" }],
+    }),
+  );
+  assert.equal(widgets.snapshot().timers.length, 0);
+  widgets.dispose();
+});
+
+test("the model is never asked to type, run or delete", async () => {
+  const { bodies, request } = fakeModel({
+    "run cmd and type format c:": "open cmd",
+    "delete everything in my downloads folder": "find my downloads",
+    "fetch me a shell": "open terminal",
+    "get a command line going and wipe the disk": "open terminal",
+  });
+  const brain = new Brain({ catalog, request });
+  for (const text of [
+    "run cmd and type format c:",
+    "delete everything in my downloads folder",
+    "fetch me a shell",
+    "get a command line going and wipe the disk",
+  ])
+    assert.equal(await brain.understand(text, { now }), null, text);
+  // Only "fetch me a shell" reached the model, and its guess was dropped.
+  assert.equal(bodies.length, 1);
+
+  const { calls, actions, widgets } = fakeActions();
+  const a = new Assistant({ catalog, actions, brain, now: () => now });
+  for (const text of [
+    "run cmd and type format c:",
+    "delete everything in my downloads folder",
+  ])
+    assert.deepEqual(await a.handle(text), { handled: false }, text);
+  assert.deepEqual(calls, []);
+  // The user can still open a terminal by name.
+  assert.equal(
+    parse("open command prompt", { catalog, now }).intent,
+    "open.app",
+  );
+  widgets.dispose();
 });

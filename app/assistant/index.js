@@ -2,7 +2,7 @@
 //   1. rules (instant, no model),
 //   2. the small local model rewrites the request into a rule command,
 //   3. otherwise the request goes on to the screen-reading agent.
-const { parse } = require("./intents");
+const { parse, risky } = require("./intents");
 
 class Assistant {
   constructor({ catalog, actions, brain = null, now = () => Date.now() }) {
@@ -48,6 +48,8 @@ function looksLikeOurs(text) {
   const t = String(text).toLowerCase().replace(/[’']/g, "");
   if (t.length > 160) return false;
   if (needsData(t)) return false;
+  // Typing, running, deleting or moving things: the screen agent asks first.
+  if (risky.test(t)) return false;
   return !/\b(click|press the|button|this (?:page|window|screen|error|tab|email|message|document)|on (?:the |my )?screen|scroll|select|highlight|drag|type (?:in|into)|type .+ (?:in|into)|fill (?:in|out)|tick|checkbox|menu|field|box|cursor)\b/.test(
     t,
   );
