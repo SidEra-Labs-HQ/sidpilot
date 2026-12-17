@@ -4,51 +4,34 @@
 // checks that command, so the model can only choose what the rules allow.
 const { parse } = require("./intents");
 
+// Kept short: every token here is read on each cold request, and small
+// computers read prompts slowly. App names are matched loosely by the rules,
+// so the model only needs to say the name the user said.
 const examples = [
-  ["could you fire up the calculator for me", "open calculator"],
-  ["i need to boil eggs, give me 7 minutes", "set a timer for 7 minutes"],
-  ["dont let me forget to call mom at 6", "remind me at 6 to call mom"],
-  ["we're out of milk and bread", "add milk and bread to my shopping list"],
-  ["crank it up a bit", "volume up"],
-  ["make it quieter", "volume down"],
-  ["skip this one", "next song"],
-  ["throw on some lofi on spotify", "play lofi on spotify"],
-  ["whats the weather like in delhi", "search for weather in delhi"],
-  ["take me to my email", "go to gmail"],
+  ["fire up the calculator", "open calculator"],
+  ["boiling eggs, 7 minutes please", "set a timer for 7 minutes"],
+  ["call mom at 6, dont let me forget", "remind me at 6 to call mom"],
+  ["out of milk", "add milk to my shopping list"],
+  ["make it louder", "volume up"],
+  ["whats it like outside in delhi", "search for weather in delhi"],
   ["where did i put my tax return", "find my tax return"],
-  [
-    "learn everything about solar panels and summarize",
-    "research solar panels",
-  ],
-  ["click the blue submit button", "screen"],
-  ["what does this error on my screen mean", "screen"],
-  ["write hello in the box", "screen"],
+  ["learn about solar panels and summarize", "research solar panels"],
+  ["click the blue button", "screen"],
+  ["whats on my calendar", "none"],
 ];
 
-function prompt(catalog) {
+function prompt() {
   return [
-    "You turn a spoken request into ONE short command for a desktop assistant.",
-    'Reply with JSON only: {"command": "..."}.',
-    "Allowed commands:",
-    "- open <app>  (apps: " + catalog.appNames().slice(0, 60).join(", ") + ")",
-    "- go to <site>  (sites: " +
-      catalog.siteNames().slice(0, 40).join(", ") +
-      ")",
-    "- search for <words> | search youtube for <words>",
-    "- play <song or artist> on spotify | play <video> on youtube",
-    "- pause | next song | previous song | volume up | volume down | mute | set the volume to <0-100>",
-    "- set a timer for <n> minutes | cancel timers",
-    "- remind me at <time> to <task> | remind me in <n> minutes to <task>",
-    "- add <items> to my <name> list | remove <item> from my <name> list | show my <name> list | clear my <name> list",
-    "- find my <file name>",
-    "- research <topic>   (for questions that need reading several web pages)",
-    "- what time is it | what is the date",
-    "- screen   (anything that needs to look at, click or type on the screen)",
-    "- none   (chat or anything else)",
-    "Examples:",
-    ...examples.map(([a, b]) => `"${a}" -> {"command": "${b}"}`),
+    'Rewrite the request as ONE command. JSON: {"command": "..."}',
+    "Commands: open <app> | go to <site> | search for <words> | search youtube for <words> | play <x> on spotify | play <x> on youtube | pause | next song | previous song | volume up | volume down | mute | set the volume to <n> | set a timer for <n> minutes | cancel timers | remind me at <time> to <task> | remind me in <n> minutes to <task> | add <items> to my <name> list | remove <item> from my <name> list | show my <name> list | find my <file> | research <topic> | what time is it | what is the date",
+    "screen = needs to see, click or type on the screen. none = chat, or asks about the user's calendar, messages or emails.",
+    ...examples.map(([a, b]) => `${a} => ${b}`),
   ].join("\n");
 }
+
+// Recent rewrites, so a repeated request skips the model. Commands are kept,
+// not intents: they are parsed again each time with the current time.
+const cacheSize = 64;
 
 const schema = {
   type: "object",
@@ -70,8 +53,27 @@ class Brain {
     this.request = request;
     this.timeout = timeout;
     this.catalog = catalog;
+    this.cache = new Map();
   }
   async rewrite(text, signal) {
+    const key = String(text)
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}:]+/gu, " ")
+      .trim()
+      .slice(0, 300);
+    if (this.cache.has(key)) {
+      const hit = this.cache.get(key);
+      this.cache.delete(key);
+      this.cache.set(key, hit);
+      return hit;
+    }
+    const command = await this.ask(text, signal);
+    this.cache.set(key, command);
+    if (this.cache.size > cacheSize)
+      this.cache.delete(this.cache.keys().next().value);
+    return command;
+  }
+  async ask(text, signal) {
     const timer = AbortSignal.timeout(this.timeout);
     const response = await this.request(this.url, {
       method: "POST",
@@ -81,7 +83,7 @@ class Brain {
       body: JSON.stringify({
         model: this.model,
         temperature: 0,
-        max_tokens: 60,
+        max_tokens: 48,
         // Qwen-style templates: answer straight away, no hidden reasoning.
         chat_template_kwargs: { enable_thinking: false },
         response_format: {
@@ -89,7 +91,7 @@ class Brain {
           json_schema: { name: "command", schema, strict: true },
         },
         messages: [
-          { role: "system", content: prompt(this.catalog) },
+          { role: "system", content: prompt() },
           { role: "user", content: String(text).slice(0, 300) },
         ],
       }),
@@ -114,6 +116,8 @@ class Brain {
     const c = command.toLowerCase();
     if (!c || c === "none") return null;
     if (c === "screen") return { intent: "screen", via: "small" };
+    // A copied placeholder such as "play <song> on spotify" is not a request.
+    if (/[<>{}\n]/.test(command)) return null;
     const parsed = parse(command, { catalog: this.catalog, now });
     return parsed ? { ...parsed, via: "small", command } : null;
   }

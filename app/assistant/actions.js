@@ -118,9 +118,13 @@ class Actions {
         return w.message;
       case "open.app": {
         const app = intent.app;
-        if (app.link) await this.openPath(app.link);
-        else if (/^[a-z-]+:/.test(app.run)) await this.openExternal(app.run);
-        else await this.launch(app.run);
+        // A Start-menu shortcut opens as a file; never as a command line.
+        if (app.link) {
+          if (!/\.lnk$/i.test(app.link))
+            throw Error("Only Start menu shortcuts open.");
+          await this.openPath(app.link);
+        } else if (/^[a-z-]+:/.test(app.run)) await this.openExternal(app.run);
+        else await this.launch(app.run, app.id);
         w.say("Opening " + app.label);
         return w.message;
       }

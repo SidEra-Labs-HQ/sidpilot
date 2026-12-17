@@ -166,6 +166,61 @@ function startMenuRoots() {
   });
 }
 
+// Edit distance with swapped neighbours counted once ("calcualtor").
+function distance(a, b, max = 2) {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      d[i][j] = Math.min(
+        d[i - 1][j] + 1,
+        d[i][j - 1] + 1,
+        d[i - 1][j - 1] + cost,
+      );
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1])
+        d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+    }
+  }
+  return d[a.length][b.length];
+}
+
+// Allowed typos for a name of this length: none for short names.
+function slack(n) {
+  return n.length >= 8 ? 2 : n.length >= 4 ? 1 : 0;
+}
+
+// The one entry closest to `n`, or null when none is close or two different
+// entries are equally close.
+function closest(map, n, keyOf, minLength = 4) {
+  if (n.length < minLength || n.split(" ").length > 4) return null;
+  const max = slack(n);
+  const compact = n.replace(/ /g, "");
+  let best = null;
+  let bestD = max + 1;
+  let tie = false;
+  for (const [name, entry] of map) {
+    const d = Math.min(
+      distance(n, name, max),
+      distance(compact, name.replace(/ /g, ""), max),
+    );
+    if (d < bestD) [best, bestD, tie] = [entry, d, false];
+    else if (d === bestD && best && keyOf(entry) !== keyOf(best)) tie = true;
+  }
+  if (best && !tie) return best;
+  if (tie) return null;
+  // "chrome" for "Google Chrome": every word of the request is a word of
+  // exactly one name.
+  const words = n.split(" ");
+  const hits = new Map();
+  for (const [name, entry] of map) {
+    const have = name.split(" ");
+    if (words.every((w) => have.includes(w))) hits.set(keyOf(entry), entry);
+  }
+  return hits.size === 1 ? [...hits.values()][0] : null;
+}
+
 class Catalog {
   constructor({ installed = {} } = {}) {
     this.apps = new Map();
@@ -173,28 +228,50 @@ class Catalog {
       for (const name of [id, app.label, ...app.say])
         this.apps.set(normal(name), { id, label: app.label, run: app.run });
     }
-    // Installed shortcuts add names but never replace the fixed list.
+    // Installed shortcuts add names but never replace the fixed list, and
+    // only .lnk files found in the Start menu are kept.
+    this.installed = new Map();
     for (const [name, link] of Object.entries(installed)) {
-      if (!this.apps.has(name))
-        this.apps.set(name, { id: name, label: name, link });
+      const key = normal(name);
+      if (!key || this.apps.has(key) || typeof link !== "string") continue;
+      if (!/\.lnk$/i.test(link)) continue;
+      const label = path.basename(link).replace(/\.lnk$/i, "") || key;
+      this.installed.set(key, { id: "lnk:" + key, label, link });
     }
     this.sites = new Map(Object.entries(sites).map(([k, v]) => [normal(k), v]));
   }
-  app(name) {
+  // An app by name. Exact names first (the fixed list, then installed
+  // shortcuts), then close spellings in the same order.
+  app(name, { fuzzy = true } = {}) {
     const n = normal(name)
       .replace(/^(?:the|my|a) /, "")
-      .replace(/ app$/, "");
-    return this.apps.get(n) || null;
+      .replace(/ (?:app|application|program)$/, "")
+      .replace(/^ms /, "microsoft ")
+      .trim();
+    if (!n) return null;
+    const exact = this.apps.get(n) || this.installed.get(n);
+    if (exact || !fuzzy) return exact || null;
+    const id = (a) => a.id;
+    return closest(this.apps, n, id) || closest(this.installed, n, id);
   }
-  site(name) {
+  site(name, { fuzzy = false } = {}) {
     const n = normal(name)
       .replace(/^(?:the|my) /, "")
-      .replace(/ (?:website|site|page)$/, "")
+      .replace(/ (?:website|site|page|dot com)$/, "")
       .replace(/^www\./, "")
       .replace(/\.(?:com|org|net|tv|ai)$/, "");
-    return this.sites.get(n) || null;
+    const exact = this.sites.get(n);
+    if (exact || !fuzzy) return exact || null;
+    return closest(this.sites, n, (url) => url, 5);
   }
   appNames() {
+    return [
+      ...new Set(
+        [...this.apps.values(), ...this.installed.values()].map((a) => a.label),
+      ),
+    ];
+  }
+  fixedAppNames() {
     return [...new Set([...this.apps.values()].map((a) => a.label))];
   }
   siteNames() {
