@@ -126,6 +126,8 @@ class Brain {
     const parts = parsed.intent === "multi" ? parsed.parts : [parsed];
     if (parts.some((p) => p.intent === "open.app" && p.app?.id === "terminal"))
       return null;
+    // Only a name the person said is typed into Start, never a model's guess.
+    if (parts.some((p) => p.intent === "open.search")) return null;
     return { ...parsed, via: "small", command };
   }
 }

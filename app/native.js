@@ -116,6 +116,9 @@ function windows() {
   const active = lib.func("void *GetForegroundWindow()");
   const focus = lib.func("int SetForegroundWindow(void *)");
   const held = lib.func("int16_t GetAsyncKeyState(int)");
+  const className = lib.func(
+    "int GetClassNameW(void *, _Out_ uint16_t *, int)",
+  );
   // Page Up through the arrows and Delete share scan codes with the keypad.
   // Without the extended flag, Num Lock makes Windows release Shift around them.
   const extended = new Set([33, 34, 35, 36, 37, 38, 39, 40, 46]);
@@ -132,6 +135,12 @@ function windows() {
   return {
     active,
     focus,
+    // The window class name, e.g. to confirm the Start menu is in front.
+    windowClass(window) {
+      const b = Buffer.alloc(512);
+      const n = window ? className(window, b, 256) : 0;
+      return b.toString("utf16le", 0, n * 2);
+    },
     typing: () => windowsTyping(held),
     enterHeld: () => held(13) < 0,
     // Push-to-talk polls one key; media keys go through SendInput as

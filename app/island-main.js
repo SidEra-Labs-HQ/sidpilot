@@ -11,6 +11,7 @@ const { Brain } = require("./assistant/brain");
 const { Assistant } = require("./assistant");
 const { Researcher, localAsk } = require("./assistant/research");
 const { nowPlaying } = require("./assistant/now-playing");
+const { startSearch } = require("./start-search");
 
 // Hold Ctrl and Alt together to talk (virtual-key codes for either side).
 const CTRL = 0x11;
@@ -82,6 +83,10 @@ function start({
     widgets,
     openExternal: (url) => shell.openExternal(url),
     findVideo: (query, options) => findVideo(query, options),
+    startSearch:
+      process.platform === "win32" && driver.windowClass
+        ? (name, { signal } = {}) => startSearch(name, { driver, signal })
+        : null,
     openPath: async (p) => {
       const error = await shell.openPath(p);
       if (error) throw Error(error);

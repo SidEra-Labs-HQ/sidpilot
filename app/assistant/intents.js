@@ -621,8 +621,29 @@ function parseOne(input, { catalog, now = Date.now() } = {}) {
         name: domain[1],
         url: "https://" + domain[1] + (domain[2] || "/"),
       };
+    // An app the catalogue doesn't know: find it in the Start menu.
+    if (catalog && startable(text, target))
+      return { intent: "open.search", name: target };
   }
   return null;
+}
+
+// "open blender" or "launch obs studio": a plain app name after an opening
+// verb. Not "go to"/"visit" (websites), and nothing that sounds like a thing
+// on screen or in a file ("open the last email", "open my report").
+function startable(text, target) {
+  if (
+    !/^(?:open up|open|opn|oepn|opne|launch|lauch|lanch|fire up|boot up)\s/.test(
+      text,
+    )
+  )
+    return false;
+  if (!/^[a-z0-9][a-z0-9 .&'+-]{0,38}[a-z0-9.+]$/.test(target)) return false;
+  if (target.split(" ").length > 4 || / and | then /.test(" " + target + " "))
+    return false;
+  return !/\b(?:the|my|a|an|this|that|these|those|it|its|your|our|some|new|last|latest|recent|file|files|folder|document|doc|email|emails|mail|message|messages|tab|tabs|window|page|link|photo|picture|video|song|chat|website|site|settings for)\b/.test(
+    target,
+  );
 }
 
 // Requests to type, run, delete or change things on the computer belong to
@@ -630,7 +651,7 @@ function parseOne(input, { catalog, now = Date.now() } = {}) {
 // site or file for one of them.
 const risky =
   /\b(?:type|typing|enter|format|delete|erase|wipe|execute|uninstall|install|kill|shut ?down|reboot|restart|move|rename|copy|paste|sudo|rm|del|rmdir|chmod)\b/;
-const guarded = new Set(["open.app", "open.site", "file.find"]);
+const guarded = new Set(["open.app", "open.search", "open.site", "file.find"]);
 // The start of another instruction after "and" or "then".
 const command =
   /^(?:please\s+)?(?:click|tap|press|hit|type|write|enter|select|choose|pick|scroll|close|quit|exit|open|go|launch|run|start|delete|remove|erase|send|reply|fill|save|move|copy|paste|drag|drop|turn|switch|change|play|pause|search|find|look|add|put|remind|set|show|tell|read|check|install|uninstall|format|restart|shut|log|sign|download|upload|share|print|rename|mute|unmute|skip|cancel|stop)\b/i;

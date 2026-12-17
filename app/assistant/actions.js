@@ -82,10 +82,12 @@ class Actions {
     pressVk,
     research,
     findVideo,
+    startSearch = null,
     fileRoots = [],
     now = () => Date.now(),
   }) {
     Object.assign(this, {
+      startSearch,
       widgets,
       openExternal,
       openPath,
@@ -139,13 +141,27 @@ class Actions {
       case "open.app": {
         const app = intent.app;
         // A Start-menu shortcut opens as a file; never as a command line.
-        if (app.link) {
-          if (!/\.lnk$/i.test(app.link))
-            throw Error("Only Start menu shortcuts open.");
-          await this.openPath(app.link);
-        } else if (/^[a-z-]+:/.test(app.run)) await this.openExternal(app.run);
-        else await this.launch(app.run, app.id);
+        try {
+          if (app.link) {
+            if (!/\.lnk$/i.test(app.link))
+              throw Error("Only Start menu shortcuts open.");
+            await this.openPath(app.link);
+          } else if (/^[a-z-]+:/.test(app.run))
+            await this.openExternal(app.run);
+          else await this.launch(app.run, app.id);
+        } catch (e) {
+          // A direct launch failed: try the Start menu, like a person would.
+          if (!this.startSearch) throw e;
+          await this.startSearch(app.label, { signal });
+        }
         w.say("Opening " + app.label);
+        return w.message;
+      }
+      case "open.search": {
+        if (!this.startSearch)
+          throw Error("Opening apps from Start works on Windows only.");
+        await this.startSearch(intent.name, { signal });
+        w.say("Opening " + intent.name + " from Start");
         return w.message;
       }
       case "open.site":
