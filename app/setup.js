@@ -7,6 +7,7 @@ const names = {
   trustedrouter: "TrustedRouter",
   vercel: "Vercel AI Gateway",
   deepseek: "DeepSeek",
+  nvidia: "NVIDIA Nemotron",
   custom: "OpenAI-compatible API",
   ollama: "Ollama",
   studio: "MonstarX Studio",
@@ -24,6 +25,8 @@ const descriptions = {
     "Gemini 4 Neon Fast uses Vercel’s higher-priced Fast tier. Vercel and the model provider receive prompts and screenshots on demand. Voice uses local Whisper.",
   deepseek:
     "DeepSeek receives prompts and screenshots on demand. Thinking is off for faster, steadier clicks. Voice uses local Whisper.",
+  nvidia:
+    "NVIDIA receives prompts and screenshots on demand. Nemotron answers without a long thinking pass for quicker clicks. The free key from build.nvidia.com has rate limits. Voice uses local Whisper.",
   custom:
     "Choose a model that accepts images and tool calls. Your server receives prompts and screenshots on demand. Whisper keeps microphone audio on this computer.",
   openrouter:
@@ -51,7 +54,13 @@ const selected = () => $("provider").value;
 const modelId = () =>
   $("model").hidden ? $("modelList").value : $("model").value.trim();
 const chatWhisper = () => selected() === "chatgpt" && $("localVoice").checked;
-const gatewayProviders = ["trustedrouter", "vercel", "deepseek", "custom"];
+const gatewayProviders = [
+  "trustedrouter",
+  "vercel",
+  "deepseek",
+  "nvidia",
+  "custom",
+];
 const usesWhisper = () =>
   chatWhisper() ||
   ["studio", "ollama", ...gatewayProviders].includes(selected());
@@ -149,6 +158,7 @@ function buttons() {
         "trustedrouter",
         "vercel",
         "deepseek",
+        "nvidia",
         "studio",
         "minicpm",
       ].includes(selected()));
@@ -191,7 +201,9 @@ let customRoot = "";
 function updateCustomRoot() {
   const cred = prefs.credentials.custom;
   let root = "";
-  let hint = tr("Use HTTPS or a local server. Opensky adds /chat/completions.");
+  let hint = tr(
+    "Use HTTPS or a local server. SidPilot adds /chat/completions.",
+  );
   try {
     root = normalizeBaseUrl($("baseUrl").value);
   } catch (error) {
@@ -210,7 +222,7 @@ function updateCustomRoot() {
   $("baseHint").textContent = hint;
   $("key").disabled = !root || fromEnv;
   $("key").placeholder = fromEnv
-    ? tr("Using {variable}", { variable: "OPENSKY_CUSTOM_API_KEY" })
+    ? tr("Using {variable}", { variable: "SIDPILOT_CUSTOM_API_KEY" })
     : saved
       ? tr("Saved in your key store")
       : remove
@@ -245,7 +257,7 @@ function refreshVoice() {
       )
     : selected() === "minicpm"
       ? tr(
-          "Starts streaming mic audio and screen images to the local MiniCPM server when Opensky opens.",
+          "Starts streaming mic audio and screen images to the local MiniCPM server when SidPilot opens.",
         )
       : usesWhisper()
         ? tr(
@@ -253,7 +265,7 @@ function refreshVoice() {
           )
         : live
           ? tr(
-              "Opening Opensky will stream your mic and primary screen to {provider} until you stop. API charges may apply.",
+              "Opening SidPilot will stream your mic and primary screen to {provider} until you stop. API charges may apply.",
               {
                 provider:
                   selected() === "gemini"
@@ -263,10 +275,10 @@ function refreshVoice() {
             )
           : selected() === "api"
             ? tr(
-                "Starts streaming microphone audio to OpenAI when Opensky opens.",
+                "Starts streaming microphone audio to OpenAI when SidPilot opens.",
               )
             : tr(
-                "Starts the microphone when Opensky opens. Spoken commands and screen images go to {provider}.",
+                "Starts the microphone when SidPilot opens. Spoken commands and screen images go to {provider}.",
                 { provider: names[selected()] },
               );
   buttons();
@@ -430,19 +442,22 @@ async function loadProvider(login = false, detect = false, refresh = false) {
       refreshVoice();
       return;
     }
-    // DeepSeek lists models only with a key, so a new user sees the default.
-    const listed = id !== "deepseek" || cred.saved || cred.env;
+    // DeepSeek and NVIDIA list models only with a key, so a new user sees the default.
+    const listed =
+      (id !== "deepseek" && id !== "nvidia") || cred.saved || cred.env;
     if (!result.models.length && listed) {
       warning(
         id === "deepseek"
           ? tr("Couldn’t load DeepSeek models. Check your key or refresh.")
-          : id === "trustedrouter"
-            ? tr(
-                "Couldn’t load the TrustedRouter catalog. Check the model ID or refresh.",
-              )
-            : tr(
-                "Couldn’t load the gateway catalog. Check the model ID or refresh.",
-              ),
+          : id === "nvidia"
+            ? tr("Couldn’t load NVIDIA models. Check your key or refresh.")
+            : id === "trustedrouter"
+              ? tr(
+                  "Couldn’t load the TrustedRouter catalog. Check the model ID or refresh.",
+                )
+              : tr(
+                  "Couldn’t load the gateway catalog. Check the model ID or refresh.",
+                ),
       );
     }
     // Read the pick after loading so edits made during Refresh survive.
@@ -614,7 +629,7 @@ async function checkPermission(name) {
         error: message(e),
       }) +
         (prefs.platform === "darwin"
-          ? tr(" After granting access, quit and reopen Opensky.")
+          ? tr(" After granting access, quit and reopen SidPilot.")
           : ""),
     );
   }
@@ -683,14 +698,14 @@ async function openSettings(saved, reconnect = false) {
   tested.clear();
   first = !prefs.onboarded;
   $("title").textContent = first
-    ? tr("Welcome to Opensky")
-    : tr("Opensky settings");
+    ? tr("Welcome to SidPilot")
+    : tr("SidPilot settings");
   $("subtitle").textContent = first
     ? tr("Choose a connection, then check access.")
     : tr("Manage your connection and desktop access.");
   $("command").hidden = $("identity").hidden = true;
   $("settings").hidden = false;
-  $("quitLabel").textContent = tr("Quit Opensky");
+  $("quitLabel").textContent = tr("Quit SidPilot");
   $("shortcut").textContent = prefs.shortcut;
   $("startAtLogin").checked = !!prefs.startAtLogin;
   $("startAtLogin").disabled =
@@ -699,7 +714,7 @@ async function openSettings(saved, reconnect = false) {
   $("loginError").hidden = !prefs.startAtLoginError;
   $("loginError").textContent = prefs.startAtLoginError || "";
   $("pointerMode").value = prefs.pointerMode;
-  $("appVersion").textContent = "Opensky " + prefs.version;
+  $("appVersion").textContent = "SidPilot " + prefs.version;
   $("updateRow").hidden = !prefs.packaged;
   $("automaticUpdates").checked = prefs.automaticUpdates;
   $("provider").value = prefs.provider;

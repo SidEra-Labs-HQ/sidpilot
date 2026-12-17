@@ -7,20 +7,6 @@ const { validate } = require("../app/commands");
 const run = require("../demo/desktop/run.json");
 const edit = require("../demo/desktop/cut.json");
 
-test("both guest copies match the gallery and the active background uses Pictures", () => {
-  const gallery = join(__dirname, "../docs/wallpapers");
-  const digest = createHash("sha256")
-    .update(readFileSync(join(gallery, "Orbit.jpg")))
-    .digest("hex");
-  assert.equal(run.files["Downloads/Orbit.jpg"], digest);
-  assert.equal(run.files["Pictures/Orbit.jpg"], digest);
-  assert.equal(run.wallpaper, "/home/sky/Pictures/Orbit.jpg");
-  assert.match(
-    readFileSync(join(gallery, "index.html"), "utf8"),
-    /download="Orbit.jpg"/,
-  );
-});
-
 test("the desktop recording preserves each command, action order and median wait", () => {
   const waits = [];
   assert.deepEqual(

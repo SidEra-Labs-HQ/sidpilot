@@ -1,10 +1,10 @@
-# Contributing to Opensky
+# Contributing to SidPilot
 
-If a click lands a few pixels off on your display or Opensky cuts you off mid-sentence, I’d like to hear about it. A [bug report](https://github.com/saadkamal/opensky/issues/new?template=bug.yml) with a command I can try is a good place to start.
+If a click lands a few pixels off on your display or SidPilot cuts you off mid-sentence, I’d like to hear about it. A [bug report](https://github.com/SidEra-Labs-HQ/sidpilot/issues/new?template=bug.yml) with a command I can try is a good place to start.
 
 ## Find work and coordinate
 
-Check the [roadmap](ROADMAP.md), [issues](https://github.com/saadkamal/opensky/issues) and [open PRs](https://github.com/saadkamal/opensky/pulls) first. A reproduction, test or review on a second desktop is a contribution. If work is underway, offer a specific test on that thread. For a new feature or a large change, agree on scope with the [maintainer](GOVERNANCE.md) before building it. Small fixes and documentation changes can go straight to a PR.
+Check the [roadmap](ROADMAP.md), [issues](https://github.com/SidEra-Labs-HQ/sidpilot/issues) and [open PRs](https://github.com/SidEra-Labs-HQ/sidpilot/pulls) first. A reproduction, test or review on a second desktop is a contribution. If work is underway, offer a specific test on that thread. For a new feature or a large change, agree on scope with the [maintainer](GOVERNANCE.md) before building it. Small fixes and documentation changes can go straight to a PR.
 
 Use [private reporting](SECURITY.md) for vulnerabilities. If a coding assistant helps, have it read [AGENTS.md](AGENTS.md). Review every line yourself and be ready to explain the change. The same safety and testing requirements apply to all contributions.
 
@@ -51,11 +51,11 @@ Two optional tests contact providers. `npm run test:chatgpt` sends a fixed quest
 
 ## Update the screenshots and artwork
 
-Run `npm run screenshots` in a graphical session to capture the README gallery. It uses sample data and captures only Opensky’s own windows. Run `npm run demo-previews` to rebuild both README play buttons from the clean video posters. Set the durations in [the preview script](scripts/demo-previews.js) when replacing a demo. Run `node scripts/shopping-gif.js` with FFmpeg and Arial installed to rebuild the README animation from the published shopping video. Edit the SVG sources and run `npm run assets` to regenerate the artwork, including the [social card](docs/social.png). On your fork, upload the card under **Settings → General → Social preview**.
+Run `npm run screenshots` in a graphical session to capture the README gallery. It uses sample data and captures only SidPilot’s own windows. Run `npm run demo-previews` to rebuild both README play buttons from the clean video posters. Set the durations in [the preview script](scripts/demo-previews.js) when replacing a demo. Run `node scripts/shopping-gif.js` with FFmpeg and Arial installed to rebuild the README animation from the published shopping video. Edit the SVG sources and run `npm run assets` to regenerate the artwork, including the [social card](docs/social.png). On your fork, upload the card under **Settings → General → Social preview**.
 
 ## Update the engineering post
 
-Edit the [article](docs/inside-opensky/README.md) and run `npm run post` to rebuild its GitHub Pages copy and charts. The interactive figure reads the [recorded points](docs/benchmarks/README.md) at build time. Check the medians and targets offline with `npm run results`. For a new benchmark, save the original responses and record any scoring corrections separately.
+Edit the [article](docs/inside-sidpilot/README.md) and run `npm run post` to rebuild its GitHub Pages copy and charts. The interactive figure reads the [recorded points](docs/benchmarks/README.md) at build time. Check the medians and targets offline with `npm run results`. For a new benchmark, save the original responses and record any scoring corrections separately.
 
 ## Package a build
 
@@ -63,7 +63,7 @@ Run `npm run dist -- --publish never` on the OS and architecture you’re target
 
 Each build compares the packaged app and assets with the files in the build directory, including the unpacked GNOME helper and Linux resources. It also checks for unexpected top-level files, common credential filenames and missing native binaries. Build from a clean checkout. A byte match can catch a packaging mistake, but the source and dependencies still need review.
 
-For release checks, use `npm run verify:mac -- path/to/Opensky.zip` on a Mac. For Windows x64 releases, configure the signing identity and run `npm run dist -- --publish never --config.win.forceCodeSigning=true`. Build Setup and the ZIP together. Keep the Microsoft signature on `d3dcompiler_47.dll`. Review the DLL list in `build.win.signExts` on Electron updates.
+For release checks, use `npm run verify:mac -- path/to/SidPilot.zip` on a Mac. For Windows x64 releases, configure the signing identity and run `npm run dist -- --publish never --config.win.forceCodeSigning=true`. Build Setup and the ZIP together. Keep the Microsoft signature on `d3dcompiler_47.dll`. Review the DLL list in `build.win.signExts` on Electron updates.
 
 Before publishing, run `./scripts/verify-windows.ps1 -Path <path>` in PowerShell on Setup, the extracted ZIP directory and the installed directory. Test startup from both packages as a standard user on a clean Windows 11 machine with [Smart App Control enabled](https://learn.microsoft.com/en-us/windows/apps/develop/smart-app-control/test-your-app-with-smart-app-control). Check that setup opens and that Windows records no Code Integrity blocks. Generate checksums and update metadata from the final signed files.
 

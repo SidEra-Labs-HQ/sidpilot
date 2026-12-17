@@ -48,12 +48,43 @@ class Vercel extends WhisperGateway {
   static endpoint = base + "/chat/completions";
 }
 
+function loopback(url) {
+  try {
+    const host = new URL(url).hostname.replace(/^\[|\]$/g, "");
+    return (
+      host === "localhost" ||
+      host.endsWith(".localhost") ||
+      host === "::1" ||
+      /^127\./.test(host)
+    );
+  } catch {
+    return false;
+  }
+}
+
 class CustomGateway extends WhisperGateway {
   static label = "Custom gateway";
 
   constructor(key, options, request) {
     super(key, options, request);
     this.endpoint = normalizeBaseUrl(options.baseUrl) + "/chat/completions";
+    // A model on this computer may run on the CPU and take minutes per reply.
+    if (loopback(this.endpoint)) {
+      this.timeout = 300000;
+      // llama.cpp, vLLM and similar servers pass this to Qwen-style chat
+      // templates, which otherwise write a long hidden reasoning pass before
+      // every action. On a CPU that is the difference between about a second
+      // and several minutes. Set SIDPILOT_LOCAL_THINKING=1 to leave it on.
+      this.noThinking = process.env.SIDPILOT_LOCAL_THINKING !== "1";
+    }
+  }
+  options() {
+    return {
+      ...super.options?.(),
+      ...(this.noThinking
+        ? { chat_template_kwargs: { enable_thinking: false } }
+        : {}),
+    };
   }
 }
 

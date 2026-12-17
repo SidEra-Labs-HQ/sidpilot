@@ -4,13 +4,13 @@ body:
   - type: markdown
     attributes:
       value: |
-        Check the [roadmap](https://github.com/saadkamal/opensky/blob/main/ROADMAP.md) and existing issues first.
-        Use invented examples. [Report vulnerabilities privately](https://github.com/saadkamal/opensky/security/advisories/new).
+        Check the [roadmap](https://github.com/SidEra-Labs-HQ/sidpilot/blob/main/ROADMAP.md) and existing issues first.
+        Use invented examples. [Report vulnerabilities privately](https://github.com/SidEra-Labs-HQ/sidpilot/security/advisories/new).
   - type: textarea
     id: problem
     attributes:
       label: What task is hard today?
-      description: Give one example, the desktop you use and what you would like Opensky to do.
+      description: Give one example, the desktop you use and what you would like SidPilot to do.
     validations:
       required: true
   - type: textarea

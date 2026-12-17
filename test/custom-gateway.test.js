@@ -86,13 +86,13 @@ test("a gateway change clears saved credentials and auto-listening, even on the 
 
 test("a custom environment key only works with its matching API root", () => {
   const env = {
-    OPENSKY_CUSTOM_API_KEY: "only-for-team",
-    OPENSKY_CUSTOM_BASE_URL: root + "/",
+    SIDPILOT_CUSTOM_API_KEY: "only-for-team",
+    SIDPILOT_CUSTOM_BASE_URL: root + "/",
     OPENAI_API_KEY: "other-provider",
   };
   const config = save({}, {}, env);
   assert.equal(key(config, env), "only-for-team");
-  assert.equal(credentials(config, env).custom.env, "OPENSKY_CUSTOM_API_KEY");
+  assert.equal(credentials(config, env).custom.env, "SIDPILOT_CUSTOM_API_KEY");
   assert(!JSON.stringify(credentials(config, env)).includes("only-for-team"));
   assert.throws(() => save(config, { key: "override" }, env), /environment/);
   for (const baseUrl of [root + "/other", "https://another.example.com/v1"]) {
@@ -109,7 +109,7 @@ test("a custom environment key only works with its matching API root", () => {
     "invalid",
     "http://gateway.example.com/team/v1",
   ])
-    assert.equal(key(config, { ...env, OPENSKY_CUSTOM_BASE_URL: base }), "");
+    assert.equal(key(config, { ...env, SIDPILOT_CUSTOM_BASE_URL: base }), "");
 });
 
 test("a local gateway gets the transcript, tools and updated image, and cannot redirect the request", async (t) => {
@@ -202,4 +202,53 @@ test("a local gateway gets the transcript, tools and updated image, and cannot r
   assert.ok(events.at(-1).error);
   assert.equal(requests.length, 3);
   assert.equal(requests.at(-1).path, "/redirect/chat/completions");
+});
+
+test("a gateway on this computer waits longer for slow CPU models", () => {
+  const { CustomGateway } = require("../app/vercel");
+  const make = (baseUrl) =>
+    new CustomGateway("", { baseUrl, model: "m", preferences: "" }, fetch);
+  assert.equal(make("http://127.0.0.1:8080/v1").timeout, 300000);
+  assert.equal(make("http://localhost:11434/v1").timeout, 300000);
+  assert.equal(make("http://[::1]:8080/v1").timeout, 300000);
+  assert.equal(make("https://gateway.example.com/v1").timeout, undefined);
+  assert.equal(
+    make("https://generativelanguage.googleapis.com/v1beta/openai").timeout,
+    undefined,
+  );
+});
+
+test("a local gateway asks the chat template to skip thinking", async () => {
+  const { CustomGateway } = require("../app/vercel");
+  const bodies = [];
+  const request = async (url, init) => {
+    bodies.push(JSON.parse(init.body));
+    return Response.json({ choices: [{ message: { content: "ok" } }] });
+  };
+  const ask = (baseUrl) =>
+    new CustomGateway(
+      "",
+      {
+        baseUrl,
+        model: "m",
+        preferences: "",
+        arm() {},
+        status() {},
+        frame: async () => "data:image/jpeg;base64,AA==",
+        done() {},
+        error: assert.fail,
+      },
+      request,
+    ).ask("hi");
+  await ask("http://127.0.0.1:8080/v1");
+  await ask("https://gateway.example.com/v1");
+  assert.deepEqual(bodies[0].chat_template_kwargs, { enable_thinking: false });
+  assert.equal(bodies[1].chat_template_kwargs, undefined);
+  process.env.SIDPILOT_LOCAL_THINKING = "1";
+  try {
+    await ask("http://localhost:8080/v1");
+  } finally {
+    delete process.env.SIDPILOT_LOCAL_THINKING;
+  }
+  assert.equal(bodies[2].chat_template_kwargs, undefined);
 });

@@ -1,0 +1,54 @@
+[
+  {
+    "name": "ok-button",
+    "image": "ok-button.jpg",
+    "task": "Click the blue OK button.",
+    "expect": {
+      "click": [703, 694, 922, 833]
+    }
+  },
+  {
+    "name": "search",
+    "image": "search.jpg",
+    "task": "Search for weather: click the search box, type weather and press Enter.",
+    "expect": {
+      "click": [234, 417, 766, 500],
+      "type": "weather",
+      "enter": true
+    }
+  },
+  {
+    "name": "checkbox",
+    "image": "checkbox.jpg",
+    "task": "Tick the 'I agree to the rules' checkbox. Don't press Cancel.",
+    "expect": {
+      "click": [62, 542, 359, 625],
+      "avoid": [703, 833, 828, 917]
+    }
+  },
+  {
+    "name": "file-menu",
+    "image": "file-menu.jpg",
+    "task": "Open the File menu.",
+    "expect": {
+      "click": [8, 69, 70, 125]
+    }
+  },
+  {
+    "name": "save-shortcut",
+    "image": "save-shortcut.jpg",
+    "task": "Save this note with the keyboard shortcut.",
+    "expect": {
+      "keys": ["ctrl", "s"]
+    }
+  },
+  {
+    "name": "question",
+    "image": "question.jpg",
+    "task": "What number does the calculator show? Just tell me, don't click anything.",
+    "expect": {
+      "answer": "42",
+      "no_actions": true
+    }
+  }
+]

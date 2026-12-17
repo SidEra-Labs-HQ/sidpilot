@@ -11,4 +11,4 @@
 <!-- State "No" or describe changes to permissions, data destinations, local storage, dependencies, approvals, CI or releases. Explain the failure case and link updated docs. Report vulnerabilities privately through SECURITY.md. -->
 
 - [ ] I reviewed the full diff, including any generated or assistant-written changes.
-- [ ] I checked the relevant cases in [SECURITY.md](https://github.com/saadkamal/opensky/blob/main/SECURITY.md#reviewing-contributions) and listed anything still untested.
+- [ ] I checked the relevant cases in [SECURITY.md](https://github.com/SidEra-Labs-HQ/sidpilot/blob/main/SECURITY.md#reviewing-contributions) and listed anything still untested.

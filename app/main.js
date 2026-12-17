@@ -19,13 +19,13 @@ const {
 } = require("electron");
 // The request must survive failed session detection. Exit before registering
 // provider handlers or loading saved auto-listen preferences on any fallback.
-const waylandOnly = process.env.OPENSKY_WAYLAND_LOCAL === "1";
+const waylandOnly = process.env.SIDPILOT_WAYLAND_LOCAL === "1";
 const linux = process.platform === "linux";
 const driver = linux ? require("./linux").linux() : require("./native");
 const { wayland } = driver;
 if (waylandOnly && !wayland) {
   console.error(
-    "OPENSKY_WAYLAND_LOCAL requires a niri or Sway Wayland session.",
+    "SIDPILOT_WAYLAND_LOCAL requires a niri or Sway Wayland session.",
   );
   return app.exit(1);
 }
@@ -49,6 +49,7 @@ const LocalVision = require("./local-vision");
 const MiniCPM = require("./minicpm");
 const { Vercel, CustomGateway, gatewayModels } = require("./vercel");
 const { DeepSeek, deepseekModels } = require("./deepseek");
+const { Nvidia, nvidiaModels } = require("./nvidia");
 const {
   ready,
   discover,
@@ -156,7 +157,7 @@ const shortcuts = new LocalCommands();
 const compositor = Boolean(driver.hypr || driver.gnome);
 if (compositor) app.commandLine.appendSwitch("ozone-platform", "x11");
 // Electron selects Wayland or X11 before running this file. Let the GNOME
-// relaunch pass the original environment to Opensky itself, once.
+// relaunch pass the original environment to SidPilot itself, once.
 const relaunch =
   driver.gnome &&
   !process.argv.includes("--stop") &&
@@ -292,7 +293,7 @@ const updates = new Updates({
   busy: () => busy || voice,
   beforeRestart: () => stop(),
   progress: (text) => {
-    tray?.setToolTip(text || (voice ? listeningTip() : "Opensky"));
+    tray?.setToolTip(text || (voice ? listeningTip() : "SidPilot"));
     ui("updateProgress", text);
   },
 });
@@ -365,6 +366,8 @@ setupHandler("gatewayModels", async (_, id) => {
     vercel: gatewayModels,
     deepseek: async () =>
       deepseekModels(readKey("deepseek", config, safeStorage, providerEnv)),
+    nvidia: async () =>
+      nvidiaModels(readKey("nvidia", config, safeStorage, providerEnv)),
   }[id];
   const [models, speech] = await Promise.all([
     list ? list().catch(() => []) : [],
@@ -403,7 +406,7 @@ setupHandler("permissions", async (_, action) => {
     shell.openExternal("ms-settings:privacy-microphone");
   if (action === "help" && linux)
     shell.openExternal(
-      "https://github.com/saadkamal/opensky/blob/main/docs/linux.md",
+      "https://github.com/SidEra-Labs-HQ/sidpilot/blob/main/docs/linux.md",
     );
   return permissionState();
 });
@@ -535,15 +538,15 @@ function stop(message = "") {
   closeLabelWorker();
   voice = busy = false;
   visibility?.restore();
-  tray?.setToolTip("Opensky");
+  tray?.setToolTip("SidPilot");
   globalShortcut.unregister("Escape");
   ui("reset");
   status(message);
 }
 function listeningTip() {
   return liveModels[provider()] || provider() === "minicpm"
-    ? tr("Opensky · Sharing screen and microphone")
-    : tr("Opensky · Listening");
+    ? tr("SidPilot · Sharing screen and microphone")
+    : tr("SidPilot · Listening");
 }
 function finish(message) {
   if (guard.unverifiedClick)
@@ -554,7 +557,7 @@ function finish(message) {
     message = tr("No visible change. Check the result before continuing.");
   guard.reset(numbers.active);
   visibility?.restore();
-  tray?.setToolTip(voice ? listeningTip() : "Opensky");
+  tray?.setToolTip(voice ? listeningTip() : "SidPilot");
   disarm();
   busy = false;
   status(message);
@@ -819,7 +822,7 @@ async function execute(steps, localOnly, resolveStep) {
       if (token !== epoch) return;
       const file = path.join(
         app.getPath("videos"),
-        "Opensky-" + Date.now() + ".webm",
+        "SidPilot-" + Date.now() + ".webm",
       );
       await fs.promises.writeFile(file, Buffer.from(data));
       result = localOnly
@@ -968,6 +971,8 @@ function connect() {
     throw Error(tr("Add your Vercel AI Gateway API key in Settings."));
   if (mode === "deepseek" && !key)
     throw Error(tr("Add your DeepSeek API key in Settings."));
+  if (mode === "nvidia" && !key)
+    throw Error(tr("Add your NVIDIA API key in Settings."));
   if (mode === "openrouter" && !key)
     throw Error(tr("Add your OpenRouter API key in Settings."));
   if (mode === "trustedrouter" && !key)
@@ -988,12 +993,13 @@ function connect() {
     trustedrouter: TrustedRouter,
     vercel: Vercel,
     deepseek: DeepSeek,
+    nvidia: Nvidia,
     custom: CustomGateway,
   }[mode];
   let settled;
   function prepare() {
     if (!reviewing() && visibility.park()) {
-      tray.setToolTip(voice ? listeningTip() : tr("Opensky · Working"));
+      tray.setToolTip(voice ? listeningTip() : tr("SidPilot · Working"));
       settled = delay(55);
     }
   }
@@ -1072,7 +1078,7 @@ setupHandler("checkWhisper", () =>
 );
 setupHandler("localGuide", (_, section) =>
   shell.openExternal(
-    "https://github.com/saadkamal/opensky/blob/main/docs/local.md" +
+    "https://github.com/SidEra-Labs-HQ/sidpilot/blob/main/docs/local.md" +
       (section === "whisper" ? "#add-voice-with-whisper" : ""),
   ),
 );
@@ -1083,6 +1089,8 @@ setupHandler("getKey", (_, id) => {
     );
   if (id === "deepseek")
     return shell.openExternal("https://platform.deepseek.com/api_keys");
+  if (id === "nvidia")
+    return shell.openExternal("https://build.nvidia.com/settings/api-keys");
   if (id === "gemini")
     return shell.openExternal("https://aistudio.google.com/apikey");
   if (id === "routerlive" || id === "openrouter")
@@ -1145,6 +1153,7 @@ ipcMain.handle("voice", async (_, automatic = false) => {
       "trustedrouter",
       "vercel",
       "deepseek",
+      "nvidia",
       "custom",
     ].includes(provider()) ||
       (provider() === "chatgpt" && config.localVoice)) &&
@@ -1297,7 +1306,7 @@ async function waylandCommand(event, input) {
       else mark(step);
     } else {
       if (previous?.error) throw previous.error;
-      if (!previous) throw Error("Focus a window before opening Opensky.");
+      if (!previous) throw Error("Focus a window before opening SidPilot.");
       await wayland.send(step, previous, guard.signal, () => {
         if (!bar.isFocused() || !previous)
           throw Error("Paused · The target changed. Ask again.");
@@ -1568,10 +1577,10 @@ else
         .createFromPath(path.join(__dirname, "../assets/tray.png"))
         .resize({ width: 18, height: 18 }),
     );
-    tray.setToolTip("Opensky");
+    tray.setToolTip("SidPilot");
     tray.setContextMenu(
       Menu.buildFromTemplate([
-        { label: tr("Show Opensky"), click: show },
+        { label: tr("Show SidPilot"), click: show },
         { label: tr("Stop"), click: () => stop() },
         {
           label: tr("Check for Updates…"),
@@ -1579,7 +1588,7 @@ else
           click: () => updates.check(),
         },
         { type: "separator" },
-        { label: tr("Quit Opensky"), click: () => app.quit() },
+        { label: tr("Quit SidPilot"), click: () => app.quit() },
       ]),
     );
     tray.on("click", show);

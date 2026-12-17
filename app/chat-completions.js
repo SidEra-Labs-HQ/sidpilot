@@ -123,7 +123,14 @@ class ChatCompletions {
       const dialogue =
         !audio && conversation(text, this.history, this.preferences);
       const messages = dialogue || [
-        { role: "system", content: instructions + "\n" + this.preferences },
+        {
+          role: "system",
+          content:
+            (this.constructor.system ? this.constructor.system + "\n" : "") +
+            instructions +
+            "\n" +
+            this.preferences,
+        },
         ...this.history,
       ];
       const prompt = audio
@@ -133,6 +140,8 @@ class ChatCompletions {
           }
         : { type: "text", text };
       const seen = new Set();
+      let last = "";
+      let repeats = 0;
       for (let i = 0; i < 20; i++) {
         this.arm();
         if (!dialogue) {
@@ -153,7 +162,7 @@ class ChatCompletions {
         this.status("Thinking…");
         const requestSignal = AbortSignal.any([
           turn.signal,
-          AbortSignal.timeout(90000),
+          AbortSignal.timeout(this.timeout ?? 90000),
         ]);
         const res = await this.request(endpoint, {
           method: "POST",
@@ -238,7 +247,17 @@ class ChatCompletions {
         } catch {
           throw Error("Invalid tool arguments from " + label + ".");
         }
-        const result = await this.act(validate(parsed?.steps));
+        const steps = validate(parsed?.steps);
+        // A model that keeps sending the same actions is usually stuck on a
+        // screen that isn't changing. Stop before running them a third time.
+        const key = JSON.stringify(steps);
+        repeats = key === last ? repeats + 1 : 0;
+        last = key;
+        if (repeats >= 2)
+          throw Error(
+            "Paused · The same actions came back 3 times. The screen may not be changing.",
+          );
+        const result = await this.act(steps);
         if (turn.signal.aborted) return;
         messages.at(-1).content.splice(1);
         messages.push(message, {

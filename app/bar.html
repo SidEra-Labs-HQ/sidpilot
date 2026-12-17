@@ -6,7 +6,7 @@
       http-equiv="Content-Security-Policy"
       content="default-src 'self'; media-src 'self' blob:; style-src 'self' 'unsafe-inline'"
     />
-    <title>Opensky</title>
+    <title>SidPilot</title>
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
@@ -15,14 +15,14 @@
         <img
           src="../assets/icon.svg"
           width="26"
-          alt="Opensky"
-          title="Drag to move Opensky"
+          alt="SidPilot"
+          title="Drag to move SidPilot"
         />
         <div id="entry">
           <input
             id="prompt"
             dir="auto"
-            placeholder="Ask Opensky…"
+            placeholder="Ask SidPilot…"
             autocomplete="off"
             aria-label="Command"
           />
@@ -72,7 +72,7 @@
         <header>
           <img src="../assets/icon.svg" width="36" alt="" />
           <div>
-            <strong id="title">Welcome to Opensky</strong
+            <strong id="title">Welcome to SidPilot</strong
             ><small id="subtitle">Set up your desktop assistant</small>
           </div>
           <button type="button" id="back" aria-label="Close settings">×</button>
@@ -135,6 +135,7 @@
             <option value="trustedrouter">TrustedRouter API</option>
             <option value="vercel">Vercel AI Gateway</option>
             <option value="deepseek">DeepSeek API</option>
+            <option value="nvidia">NVIDIA Nemotron API</option>
             <option value="custom">OpenAI-compatible API</option>
             <optgroup label="On this computer">
               <option value="studio">MonstarX Studio</option>
@@ -260,22 +261,22 @@
         </section>
         <section id="optionsPage" hidden>
           <div class="row">
-            <label>Show Opensky</label><kbd id="shortcut"></kbd>
+            <label>Show SidPilot</label><kbd id="shortcut"></kbd>
           </div>
           <label class="row" for="startAtLogin"
-            >Start Opensky at login<input
+            >Start SidPilot at login<input
               type="checkbox"
               id="startAtLogin"
               aria-describedby="loginHint"
           /></label>
           <p id="loginHint">
             Opens quietly in the tray with the shortcut ready. The microphone
-            and screen stay off until you ask. Quit closes Opensky until the
+            and screen stay off until you ask. Quit closes SidPilot until the
             next login or launch.
           </p>
           <p id="loginUnavailable" hidden>
             Available in the installed app. Use an OS launcher shortcut to open
-            Opensky from a closed state.
+            SidPilot from a closed state.
           </p>
           <p id="loginError" role="alert" hidden></p>
           <label class="row" for="pointerMode">
@@ -288,11 +289,11 @@
           </label>
           <p id="pointerHint">
             Choose Controller for stick drift. Larger movements still pause
-            Opensky. Changes apply immediately.
+            SidPilot. Changes apply immediately.
           </p>
           <div class="permission">
             <div>
-              <strong id="appVersion">Opensky</strong>
+              <strong id="appVersion">SidPilot</strong>
               <p id="updateStatus" aria-live="polite">Updates from GitHub</p>
             </div>
             <button type="button" id="checkUpdates">Check for Updates</button>
@@ -310,7 +311,7 @@
                 aria-describedby="controlHint"
             /></label>
             <p id="controlHint">
-              Opensky checks targets locally. This also sends active window
+              SidPilot checks targets locally. This also sends active window
               labels and positions with screen requests. Labels may include
               private text you can’t see.
             </p>
@@ -334,14 +335,14 @@
             id="preferences"
             dir="auto"
             maxlength="3000"
-            placeholder="How should Opensky work with you?"
+            placeholder="How should SidPilot work with you?"
             rows="3"
           ></textarea>
           <label class="row"
             >Slower mouse movement <input type="checkbox" id="slow"
           /></label>
           <p>
-            While working, Opensky moves to the tray. Use the shortcut to bring
+            While working, SidPilot moves to the tray. Use the shortcut to bring
             it back, or choose Stop from the tray.
           </p>
           <div class="preferenceTools">
@@ -357,7 +358,7 @@
               <svg aria-hidden="true" viewBox="0 0 24 24">
                 <path d="M12 3v9M6.3 5.7a9 9 0 1 0 11.4 0" />
               </svg>
-              <span id="quitLabel">Quit Opensky</span>
+              <span id="quitLabel">Quit SidPilot</span>
             </button>
           </div>
         </section>

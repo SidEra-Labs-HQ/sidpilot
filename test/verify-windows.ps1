@@ -30,13 +30,13 @@ function Expect-Failure([string]$Pattern) {
 
 try {
   [IO.Directory]::CreateDirectory((Split-Path $koffi)) | Out-Null
-  foreach ($name in 'Opensky.exe', 'dxcompiler.dll', 'ffmpeg.dll', 'Opensky_wer.dll',
+  foreach ($name in 'SidPilot.exe', 'dxcompiler.dll', 'ffmpeg.dll', 'SidPilot_wer.dll',
                      'vk_swiftshader.dll', 'vulkan-1.dll', $native) {
     Set-Content -LiteralPath (Join-Path $fixture $name) -Value 'Valid'
   }
   Set-Content -LiteralPath (Join-Path $fixture 'd3dcompiler_47.dll') -Value 'Vendor'
   & $verify -Path $fixture
-  & $verify -Path (Join-Path $fixture 'Opensky.exe')
+  & $verify -Path (Join-Path $fixture 'SidPilot.exe')
   $nested = Join-Path $fixture 'resources\d3dcompiler_47.dll'
   Set-Content -LiteralPath $nested -Value 'Vendor'
   Expect-Failure 'Monstar Lab.*d3dcompiler_47'

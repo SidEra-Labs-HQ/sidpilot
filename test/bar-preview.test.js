@@ -36,7 +36,7 @@ function loadBar(options = {}) {
       ...extra,
     };
   }
-  const prompt = element("prompt", { placeholder: "Ask Opensky…" });
+  const prompt = element("prompt", { placeholder: "Ask SidPilot…" });
   elements.set("prompt", prompt);
   const locale = options.locale || "en";
   const html = fs.readFileSync(require.resolve("../app/bar.html"), "utf8");
@@ -252,12 +252,12 @@ test("a typed draft survives partial and final previews and submits as typed", a
   await ui("partial", "click save now");
   assert.equal(input.placeholder, "click save now");
   await ui("partial", "");
-  assert.equal(input.placeholder, "Ask Opensky…");
+  assert.equal(input.placeholder, "Ask SidPilot…");
   assert.equal(input.value, "my draft");
   assert(elements.get("go").classList.contains("text"));
   await submit();
   assert.deepEqual(sent, [["command", "my draft"]]);
-  assert.equal(input.placeholder, "Ask Opensky…");
+  assert.equal(input.placeholder, "Ask SidPilot…");
   await ui("reset");
 });
 

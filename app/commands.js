@@ -125,7 +125,7 @@ function normalizeShortcut(value) {
 // Workflows also accept these prefixes but their values are case-sensitive.
 function withoutCommandPrefix(input) {
   return input
-    .replace(/^(?:hey,?\s+)?open\s*sky,?\s+/i, "")
+    .replace(/^(?:hey,?\s+)?sid\s*pilot,?\s+/i, "")
     .replace(/^(?:please,?\s+)?(?:can|could)\s+you\s+/i, "")
     .replace(/^please,?\s+/i, "");
 }
@@ -283,6 +283,35 @@ const tool = {
     },
   },
 };
+// Model replies are untrusted. Refuse to type or show anything that looks
+// like a credential or a card number, even if a page on screen asked for it.
+const secrets = [
+  [/nvapi-[A-Za-z0-9_-]{20,}/, "an NVIDIA API key"],
+  [/\bAIza[0-9A-Za-z_-]{35}\b/, "a Google API key"],
+  [/\bsk-[A-Za-z0-9_-]{20,}/, "an API key"],
+  [/\bgh[pousr]_[A-Za-z0-9]{30,}/, "a GitHub token"],
+  [/\bAKIA[0-9A-Z]{16}\b/, "an AWS access key"],
+  [/\bxox[abpr]-[A-Za-z0-9-]{10,}/, "a Slack token"],
+  [/-----BEGIN [A-Z ]*PRIVATE KEY-----/, "a private key"],
+];
+function luhn(digits) {
+  let sum = 0;
+  for (let i = 0; i < digits.length; i++) {
+    let d = Number(digits[digits.length - 1 - i]);
+    if (i % 2) d = d * 2 > 9 ? d * 2 - 9 : d * 2;
+    sum += d;
+  }
+  return sum % 10 === 0;
+}
+function secretIn(text) {
+  for (const [pattern, kind] of secrets) if (pattern.test(text)) return kind;
+  for (const match of text.matchAll(/(?:\d[ -]?){13,19}/g)) {
+    const digits = match[0].replace(/\D/g, "");
+    if (digits.length >= 13 && digits.length <= 19 && luhn(digits))
+      return "a card number";
+  }
+  return null;
+}
 function validate(steps) {
   if (!Array.isArray(steps) || !steps.length || steps.length > maxSteps)
     throw Error(`Expected 1–${maxSteps} actions`);
@@ -294,6 +323,10 @@ function validate(steps) {
       (typeof s.text !== "string" || !s.text || s.text.length > 5000)
     )
       throw Error("Invalid text");
+    if (["type", "label"].includes(a)) {
+      const kind = secretIn(s.text);
+      if (kind) throw Error(`Paused · SidPilot won’t type ${kind}.`);
+    }
     if (a === "open") {
       const name = appName(s.text);
       if (!appNames.includes(name)) throw Error("Unsupported app");
@@ -338,6 +371,7 @@ module.exports = {
   programs,
   folders,
   validate,
+  secretIn,
   tool,
   maxSteps,
 };

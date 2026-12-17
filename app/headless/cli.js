@@ -23,10 +23,24 @@ const providers = {
     Client: () => require("../vercel").Vercel,
   },
   custom: {
-    env: "OPENSKY_CUSTOM_BASE_URL",
-    key: "OPENSKY_CUSTOM_API_KEY",
+    env: "SIDPILOT_CUSTOM_BASE_URL",
+    key: "SIDPILOT_CUSTOM_API_KEY",
     Client: () => require("../vercel").CustomGateway,
-    options: (env) => ({ baseUrl: env.OPENSKY_CUSTOM_BASE_URL }),
+    options: (env) => ({ baseUrl: env.SIDPILOT_CUSTOM_BASE_URL }),
+  },
+  nvidia: {
+    env: "NVIDIA_API_KEY",
+    Client: () => require("../nvidia").Nvidia,
+  },
+  // Gemini's OpenAI-compatible endpoint takes images and tool calls. The app's
+  // Gemini Live connection streams audio instead, which the CLI doesn't use.
+  gemini: {
+    env: "GEMINI_API_KEY",
+    model: "gemini-flash-latest",
+    Client: () => require("../vercel").CustomGateway,
+    options: () => ({
+      baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+    }),
   },
   ollama: { Client: () => require("../local-vision") },
   chatgpt: { Client: () => require("../codex").Subscription },
@@ -35,7 +49,7 @@ const providers = {
 const usageError = (message) => Object.assign(Error(message), { exit: 2 });
 
 function usage(table = providers) {
-  return `Usage: opensky-cli [--provider <id>] [--model <id>] [--json] [--slow] [request…]
+  return `Usage: sidpilot-cli [--provider <id>] [--model <id>] [--json] [--slow] [request…]
 
 Runs one request, or reads one request per line from stdin.
 Progress goes to stderr and answers to stdout.
@@ -402,7 +416,7 @@ async function main({
   try {
     options = parse(argv);
   } catch (e) {
-    stderr.write(e.message + "\nRun opensky-cli --help for usage.\n");
+    stderr.write(e.message + "\nRun sidpilot-cli --help for usage.\n");
     return 2;
   }
   if (options.help) {

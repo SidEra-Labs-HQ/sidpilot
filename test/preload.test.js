@@ -42,8 +42,8 @@ function bar() {
 test("the bar cannot impersonate the approval panel or change IPC direction", () => {
   const { sky, calls } = bar();
   for (const channel of [
-    "opensky:review",
-    "opensky:painted",
+    "sidpilot:review",
+    "sidpilot:painted",
     "proposal",
     "binding",
     "unknown",
@@ -107,7 +107,7 @@ test("a broken preview cancels the action without enabling approval", async () =
     throw Error("unreadable sample");
   });
   await ready;
-  assert.deepEqual(sent, [["opensky:review", false]]);
+  assert.deepEqual(sent, [["sidpilot:review", false]]);
   assert.equal(elements.allow.onclick, undefined);
 });
 
@@ -120,7 +120,7 @@ test("approval waits for the preview and ignores synthetic clicks", async () => 
   await ready;
   assert.equal(elements.details.textContent, "<b>sample</b>");
   elements.allow.onclick({ isTrusted: false });
-  assert.deepEqual(sent, [["opensky:painted"]]);
+  assert.deepEqual(sent, [["sidpilot:painted"]]);
   elements.allow.onclick({ isTrusted: true });
-  assert.deepEqual(sent.at(-1), ["opensky:review", true]);
+  assert.deepEqual(sent.at(-1), ["sidpilot:review", true]);
 });

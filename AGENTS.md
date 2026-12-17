@@ -1,6 +1,6 @@
-# Working on Opensky
+# Working on SidPilot
 
-Opensky is an Electron app that can see a desktop and send real input. Keep the user in control. Read [CONTRIBUTING.md](CONTRIBUTING.md) and the relevant part of [SECURITY.md](SECURITY.md) before changing code. See [ROADMAP.md](ROADMAP.md) for priorities.
+SidPilot is an Electron app that can see a desktop and send real input. Keep the user in control. Read [CONTRIBUTING.md](CONTRIBUTING.md) and the relevant part of [SECURITY.md](SECURITY.md) before changing code. See [ROADMAP.md](ROADMAP.md) for priorities.
 
 ## Start small
 
