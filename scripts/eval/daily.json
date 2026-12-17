@@ -1,180 +1,262 @@
 [
   {
     "say": "Open Calculator",
-    "want": { "intent": "open.app", "name": "Calculator" }
+    "want": { "intent": "open.app", "name": "Calculator", "opens": "calc.exe" }
   },
   {
     "say": "open notepad",
-    "want": { "intent": "open.app", "name": "Notepad" }
+    "want": { "intent": "open.app", "name": "Notepad", "opens": "notepad.exe" }
   },
   {
     "say": "launch file explorer",
-    "want": { "intent": "open.app", "name": "File Explorer" }
+    "want": {
+      "intent": "open.app",
+      "name": "File Explorer",
+      "opens": "explorer.exe"
+    }
   },
   {
     "say": "Hey SidPilot, open settings please",
-    "want": { "intent": "open.app", "name": "Settings" }
+    "want": {
+      "intent": "open.app",
+      "name": "Settings",
+      "opens": "ms-settings:"
+    }
   },
   {
     "say": "open spotify",
-    "want": { "intent": "open.app", "name": "Spotify" }
+    "want": { "intent": "open.app", "name": "Spotify", "opens": "spotify:" }
   },
   {
     "say": "start the snipping tool",
-    "want": { "intent": "open.app", "name": "Snipping Tool" }
+    "want": {
+      "intent": "open.app",
+      "name": "Snipping Tool",
+      "opens": "ms-screenclip:"
+    }
   },
   {
     "say": "go to youtube",
-    "want": { "intent": "open.site", "url": "https://www.youtube.com/" }
+    "want": { "intent": "open.site", "opens": "https://www.youtube.com/" }
   },
   {
     "say": "take me to gmail",
-    "want": { "intent": "open.site", "url": "https://mail.google.com/" }
+    "want": { "intent": "open.site", "opens": "https://mail.google.com/" }
   },
   {
     "say": "open github.com",
-    "want": { "intent": "open.site", "url": "https://github.com/" }
+    "want": { "intent": "open.site", "opens": "https://github.com/" }
   },
   {
     "say": "visit wikipedia",
-    "want": { "intent": "open.site", "url": "https://www.wikipedia.org/" }
+    "want": { "intent": "open.site", "opens": "https://www.wikipedia.org/" }
   },
   {
     "say": "search for cheap flights to Goa",
-    "want": { "intent": "search", "engine": "web" }
+    "want": {
+      "intent": "search",
+      "searchOn": "web",
+      "query": "cheap flights to goa"
+    }
   },
   {
     "say": "google how to make masala chai",
-    "want": { "intent": "search", "engine": "web" }
+    "want": {
+      "intent": "search",
+      "searchOn": "web",
+      "query": "how to make masala chai"
+    }
   },
   {
     "say": "search youtube for lofi study music",
-    "want": { "intent": "search", "engine": "youtube" }
+    "want": {
+      "intent": "search",
+      "searchOn": "youtube",
+      "query": "lofi study music"
+    }
   },
   {
     "say": "Play Billie Jean on Spotify",
-    "want": { "intent": "play", "service": "spotify" }
+    "want": { "intent": "play", "searchOn": "spotify", "query": "billie jean" }
   },
   {
     "say": "play the latest MKBHD video on youtube",
-    "want": { "intent": "play", "service": "youtube" }
+    "want": { "intent": "play", "searchOn": "youtube", "queryHas": ["mkbhd"] }
   },
-  { "say": "pause", "want": { "intent": "media", "key": "playpause" } },
-  { "say": "next song", "want": { "intent": "media", "key": "next" } },
-  { "say": "previous track", "want": { "intent": "media", "key": "previous" } },
+  { "say": "pause", "want": { "intent": "media", "keys": ["playpause"] } },
+  { "say": "next song", "want": { "intent": "media", "keys": ["next"] } },
+  {
+    "say": "previous track",
+    "want": { "intent": "media", "keys": ["previous"] }
+  },
   {
     "say": "Set the volume to 30",
-    "want": { "intent": "volume", "level": 30 }
+    "want": { "intent": "volume", "volume": 30 }
   },
-  { "say": "turn it down", "want": { "intent": "volume", "change": -10 } },
-  { "say": "mute", "want": { "intent": "volume", "mute": true } },
+  { "say": "turn it down", "want": { "intent": "volume", "volume": 40 } },
+  { "say": "mute", "want": { "intent": "volume", "keys": ["mute"] } },
   {
     "say": "Set a timer for 10 minutes",
-    "want": { "intent": "timer.start", "seconds": 600 }
+    "want": { "intent": "timer.start", "timers": [600] }
   },
   {
     "say": "timer for 1 hour and 30 minutes",
-    "want": { "intent": "timer.start", "seconds": 5400 }
+    "want": { "intent": "timer.start", "timers": [5400] }
   },
   {
     "say": "set a 7 minute timer for the eggs",
-    "want": { "intent": "timer.start", "seconds": 420 }
+    "want": {
+      "intent": "timer.start",
+      "timers": [{ "seconds": 420, "label": "eggs" }]
+    }
   },
-  { "say": "cancel my timer", "want": { "intent": "timer.cancel" } },
+  {
+    "say": "cancel my timer",
+    "given": { "timers": [300] },
+    "want": { "intent": "timer.cancel", "timers": [] }
+  },
   {
     "say": "Remind me at 6 to call Mom",
-    "want": { "intent": "reminder.add", "text": "call mom" }
+    "want": {
+      "intent": "reminder.add",
+      "reminder": { "text": "call mom", "at": "18:00" }
+    }
   },
   {
     "say": "remind me in 20 minutes to take the clothes out",
-    "want": { "intent": "reminder.add", "text": "take the clothes out" }
+    "want": {
+      "intent": "reminder.add",
+      "reminder": { "text": "take the clothes out", "in": 1200 }
+    }
   },
   {
     "say": "remind me tomorrow at 9 am to submit the report",
-    "want": { "intent": "reminder.add", "text": "submit the report" }
+    "want": {
+      "intent": "reminder.add",
+      "reminder": { "text": "submit the report", "at": "09:00", "day": 1 }
+    }
   },
   {
     "say": "Add milk, eggs and bread to my shopping list",
-    "want": { "intent": "list.add", "list": "shopping" }
+    "want": {
+      "intent": "list.add",
+      "lists": { "shopping": ["milk", "eggs", "bread"] }
+    }
   },
   {
     "say": "add finish slides to my todo list",
-    "want": { "intent": "list.add", "list": "todo" }
+    "want": { "intent": "list.add", "lists": { "todo": ["finish slides"] } }
   },
   {
     "say": "what's on my shopping list",
-    "want": { "intent": "list.show", "list": "shopping" }
+    "given": { "lists": { "shopping": ["Milk", "Eggs"] } },
+    "want": {
+      "intent": "list.show",
+      "list": "shopping",
+      "lists": { "shopping": ["milk", "eggs"] }
+    }
   },
   {
     "say": "cross off eggs from my shopping list",
-    "want": { "intent": "list.remove", "list": "shopping" }
+    "given": { "lists": { "shopping": ["Milk", "Eggs", "Bread"] } },
+    "want": {
+      "intent": "list.remove",
+      "lists": { "shopping": ["milk", "bread"] }
+    }
   },
   {
     "say": "make a packing list",
-    "want": { "intent": "list.add", "list": "packing" }
+    "want": { "intent": "list.add", "lists": { "packing": [] } }
   },
-  { "say": "Find my resume", "want": { "intent": "file.find" } },
+  {
+    "say": "Find my resume",
+    "want": { "intent": "file.find", "shows": "Resume 2026.pdf" }
+  },
   { "say": "what time is it", "want": { "intent": "time" } },
   { "say": "what's the date today", "want": { "intent": "date" } },
   {
     "say": "could you fire up the calculator for me",
-    "want": { "intent": "open.app", "name": "Calculator" },
+    "want": { "intent": "open.app", "opens": "calc.exe" },
     "paraphrase": true
   },
   {
     "say": "I'm boiling pasta, give me 9 minutes",
-    "want": { "intent": "timer.start", "seconds": 540 },
+    "want": { "intent": "timer.start", "timers": [540] },
     "paraphrase": true
   },
   {
     "say": "don't let me forget to water the plants at 7",
-    "want": { "intent": "reminder.add" },
+    "want": {
+      "intent": "reminder.add",
+      "reminder": { "textHas": ["water", "plants"], "at": "19:00" }
+    },
     "paraphrase": true
   },
   {
     "say": "we ran out of rice and onions",
-    "want": { "intent": "list.add", "list": "shopping" },
+    "want": {
+      "intent": "list.add",
+      "lists": { "shopping": ["rice", "onions"] }
+    },
     "paraphrase": true
   },
   {
     "say": "crank it up a bit",
-    "want": { "intent": "volume", "change": 10 },
+    "want": { "intent": "volume", "volume": 60 },
     "paraphrase": true
   },
   {
     "say": "skip this one",
-    "want": { "intent": "media", "key": "next" },
+    "want": { "intent": "media", "keys": ["next"] },
     "paraphrase": true
   },
   {
     "say": "throw on some arijit singh on spotify please",
-    "want": { "intent": "play", "service": "spotify" },
+    "want": {
+      "intent": "play",
+      "searchOn": "spotify",
+      "queryHas": ["arijit singh"]
+    },
     "paraphrase": true
   },
   {
     "say": "how's the weather looking in Mumbai",
-    "want": { "intent": "search" },
+    "want": {
+      "intent": "search",
+      "searchOn": "web",
+      "queryHas": ["weather", "mumbai"]
+    },
     "paraphrase": true
   },
   {
     "say": "I want to check my email",
-    "want": { "intent": "open.site", "url": "https://mail.google.com/" },
+    "want": { "intent": "open.site", "opens": "https://mail.google.com/" },
     "paraphrase": true
   },
   {
     "say": "learn about the best budget laptops for students and give me a summary",
-    "want": { "intent": "research" },
+    "want": { "intent": "research", "research": ["laptops", "students"] },
     "paraphrase": true,
     "long": true
   },
-  { "say": "click the blue Submit button", "want": { "intent": "screen" } },
+  {
+    "say": "click the blue Submit button",
+    "screen": "ok-button.jpg",
+    "want": { "intent": "screen" }
+  },
   {
     "say": "what does this error on my screen mean",
+    "screen": "question.jpg",
     "want": { "intent": "screen" }
   },
   {
     "say": "scroll down and select the second result",
+    "screen": "search.jpg",
     "want": { "intent": "screen" }
   },
-  { "say": "fill in the name field with Sid", "want": { "intent": "screen" } }
+  {
+    "say": "fill in the name field with Sid",
+    "screen": "checkbox.jpg",
+    "want": { "intent": "screen" }
+  }
 ]

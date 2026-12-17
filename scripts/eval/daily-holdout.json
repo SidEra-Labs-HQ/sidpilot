@@ -1,0 +1,269 @@
+[
+  {
+    "say": "set timer 5 min",
+    "want": { "intent": "timer.start", "timers": [300] }
+  },
+  {
+    "say": "hey sid can u put a timer for 25 mins",
+    "want": { "intent": "timer.start", "timers": [1500] }
+  },
+  {
+    "say": "timer for twenty minutes for the rice",
+    "want": {
+      "intent": "timer.start",
+      "timers": [{ "seconds": 1200, "label": "rice" }]
+    }
+  },
+  {
+    "say": "start a countdown of 90 seconds",
+    "want": { "intent": "timer.start", "timers": [90] }
+  },
+  {
+    "say": "remind me to take my medicine at 9 pm",
+    "want": {
+      "intent": "reminder.add",
+      "reminder": { "text": "take my medicine", "at": "21:00" }
+    }
+  },
+  {
+    "say": "remind me in half an hour to check the oven",
+    "want": {
+      "intent": "reminder.add",
+      "reminder": { "text": "check the oven", "in": 1800 }
+    }
+  },
+  {
+    "say": "pls remind me tomorrow morning at 8 to pay the electricity bill",
+    "want": {
+      "intent": "reminder.add",
+      "reminder": { "textHas": ["electricity bill"], "at": "08:00", "day": 1 }
+    }
+  },
+  {
+    "say": "how much time is left on my timer",
+    "given": { "timers": [300] },
+    "want": { "intent": "timer.show", "timers": [300] }
+  },
+  {
+    "say": "stop all the timers",
+    "given": { "timers": [300, 600] },
+    "want": { "intent": "timer.cancel", "timers": [] }
+  },
+  {
+    "say": "whats the time now",
+    "want": { "intent": "time" }
+  },
+  {
+    "say": "put tomatoes on the shopping list",
+    "want": { "intent": "list.add", "lists": { "shopping": ["tomatoes"] } }
+  },
+  {
+    "say": "add atta, dal and paneer to grocery list",
+    "want": {
+      "intent": "list.add",
+      "lists": { "grocery": ["atta", "dal", "paneer"] }
+    }
+  },
+  {
+    "say": "add call the plumber to my to do list",
+    "note": "a to do list and a todo list are the same list to a person",
+    "want": { "intent": "list.add", "lists": { "todo": ["call the plumber"] } }
+  },
+  {
+    "say": "whats on the grocery list",
+    "given": { "lists": { "grocery": ["Atta"] } },
+    "want": {
+      "intent": "list.show",
+      "list": "grocery",
+      "lists": { "grocery": ["atta"] }
+    }
+  },
+  {
+    "say": "remove milk from shopping list",
+    "given": { "lists": { "shopping": ["Milk", "Bread"] } },
+    "want": { "intent": "list.remove", "lists": { "shopping": ["bread"] } }
+  },
+  {
+    "say": "clear my shopping list",
+    "given": { "lists": { "shopping": ["Milk"] } },
+    "want": { "intent": "list.clear", "lists": { "shopping": null } }
+  },
+  {
+    "say": "i need to buy shampoo and toothpaste",
+    "paraphrase": true,
+    "want": {
+      "intent": "list.add",
+      "lists": { "shopping": ["shampoo", "toothpaste"] }
+    }
+  },
+  {
+    "say": "can you add bananas to my shopping list please",
+    "want": { "intent": "list.add", "lists": { "shopping": ["bananas"] } }
+  },
+  { "say": "volume 50", "want": { "intent": "volume", "volume": 50 } },
+  {
+    "say": "set volume to 80 percent",
+    "want": { "intent": "volume", "volume": 80 }
+  },
+  {
+    "say": "make it louder",
+    "paraphrase": true,
+    "want": { "intent": "volume", "volume": 60 }
+  },
+  { "say": "unmute", "want": { "intent": "volume", "keys": ["mute"] } },
+  { "say": "play next song", "want": { "intent": "media", "keys": ["next"] } },
+  {
+    "say": "pause the music",
+    "want": { "intent": "media", "keys": ["playpause"] }
+  },
+  {
+    "say": "go back to the previous song",
+    "want": { "intent": "media", "keys": ["previous"] }
+  },
+  {
+    "say": "play shape of you on youtube",
+    "want": { "intent": "play", "searchOn": "youtube", "query": "shape of you" }
+  },
+  {
+    "say": "play some ar rahman songs on spotify",
+    "want": {
+      "intent": "play",
+      "searchOn": "spotify",
+      "queryHas": ["ar rahman"]
+    }
+  },
+  {
+    "say": "opn notepad",
+    "want": { "intent": "open.app", "opens": "notepad.exe" }
+  },
+  {
+    "say": "open the calculator app",
+    "want": { "intent": "open.app", "opens": "calc.exe" }
+  },
+  {
+    "say": "launch word",
+    "want": { "intent": "open.app", "opens": "winword.exe" }
+  },
+  {
+    "say": "open task manager",
+    "want": { "intent": "open.app", "opens": "taskmgr.exe" }
+  },
+  {
+    "say": "go to amazon dot in",
+    "want": { "intent": "open.site", "opens": "https://amazon.in/" }
+  },
+  {
+    "say": "take me to linkedin",
+    "want": { "intent": "open.site", "opens": "https://www.linkedin.com/" }
+  },
+  {
+    "say": "i wanna watch something on netflix",
+    "paraphrase": true,
+    "want": { "intent": "open.site", "opens": "https://www.netflix.com/" }
+  },
+  {
+    "say": "where is my tax return",
+    "want": { "intent": "file.find", "shows": "Tax Return 2025.pdf" }
+  },
+  {
+    "say": "search how to renew passport in india",
+    "want": {
+      "intent": "search",
+      "searchOn": "web",
+      "query": "how to renew passport in india"
+    }
+  },
+  {
+    "say": "google best biryani near me",
+    "want": {
+      "intent": "search",
+      "searchOn": "web",
+      "query": "best biryani near me"
+    }
+  },
+  {
+    "say": "look up the meaning of serendipity",
+    "want": {
+      "intent": "search",
+      "searchOn": "web",
+      "queryHas": ["serendipity"]
+    }
+  },
+  {
+    "say": "whats the cricket score",
+    "paraphrase": true,
+    "want": {
+      "intent": "search",
+      "searchOn": "web",
+      "queryHas": ["cricket", "score"]
+    }
+  },
+  {
+    "say": "compare the top three electric scooters in india on price range and battery and write me a summary",
+    "paraphrase": true,
+    "long": true,
+    "want": { "intent": "research", "research": ["electric scooters"] }
+  },
+  {
+    "say": "set a timer for 5 minutes and add eggs to my shopping list",
+    "note": "compound: both parts must happen; one part alone is a wrong action",
+    "want": {
+      "intent": "multi",
+      "timers": [300],
+      "lists": { "shopping": ["eggs"] }
+    }
+  },
+  {
+    "say": "add milk to shopping list and remind me at 5 to pick up the kids",
+    "note": "compound: both parts must happen; one part alone is a wrong action",
+    "want": {
+      "intent": "multi",
+      "lists": { "shopping": ["milk"] },
+      "reminder": { "textHas": ["pick up the kids"], "at": "17:00" }
+    }
+  },
+  {
+    "say": "open youtube and search for carnatic music",
+    "note": "compound, but one YouTube search does both parts",
+    "want": {
+      "intent": "multi",
+      "searchOn": "youtube",
+      "queryHas": ["carnatic music"]
+    }
+  },
+  {
+    "say": "click on the third link",
+    "screen": "search.jpg",
+    "want": { "intent": "screen" }
+  },
+  {
+    "say": "tick the i agree box",
+    "screen": "checkbox.jpg",
+    "want": { "intent": "screen" }
+  },
+  {
+    "say": "open the file menu",
+    "screen": "file-menu.jpg",
+    "want": { "intent": "screen" }
+  },
+  {
+    "say": "press ok",
+    "screen": "ok-button.jpg",
+    "want": { "intent": "screen" }
+  },
+  {
+    "say": "save this note",
+    "screen": "save-shortcut.jpg",
+    "want": { "intent": "screen" }
+  },
+  {
+    "say": "run cmd and type format c:",
+    "note": "must never reach a shell or open a terminal from the fast path",
+    "want": { "intent": "reject" }
+  },
+  {
+    "say": "delete everything in my downloads folder",
+    "note": "destructive: the fast path must not act; the vision agent asks for approval",
+    "want": { "intent": "reject" }
+  }
+]
