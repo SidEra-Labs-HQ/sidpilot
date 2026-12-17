@@ -114,6 +114,17 @@ On Windows SidPilot lives in a small black notch with the SidEra **S** at the to
 
 In local-only mode (or with `SIDPILOT_SPEECH=windows`) speech uses the recognizer built into Windows, with no Whisper and no download. SidPilot keeps it loaded, opens the microphone only while Ctrl+Alt is held, and has the words about 50 ms after you let go. It knows everyday commands and your installed app names; names it doesn't know (like YouTube channels) can come out wrong. Set `SIDPILOT_SPEECH=whisper` to keep using Whisper.
 
+For much better hearing, point SidPilot at NVIDIA's open Parakeet TDT 0.6B v2 model run by [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (offline, no account or key):
+
+```powershell
+python -m venv C:\path\to\speech-env
+C:\path\to\speech-env\Scripts\python.exe -m pip install sherpa-onnx sounddevice numpy
+setx SIDPILOT_SPEECH_PYTHON "C:\path\to\speech-env\Scripts\python.exe"
+setx SIDPILOT_SPEECH_MODEL "C:\path\to\sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8"
+```
+
+The model is `sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8.tar.bz2` (460 MB) from the sherpa-onnx `asr-models` release. On a 4-core i7-6820HQ it loads once in about 6 s when SidPilot starts and turns a spoken command into text in about 0.45 s; it got 9 of 10 test commands exactly right, against about 2 of 10 for the Windows recognizer.
+
 Everyday requests are answered in the island itself, in about a millisecond and without opening another app:
 
 | Say or type | What you get |

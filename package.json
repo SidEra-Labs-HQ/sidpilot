@@ -68,7 +68,8 @@
     },
     "win": {
       "asarUnpack": [
-        "app/windows-speech.ps1"
+        "app/windows-speech.ps1",
+        "app/sherpa-speech.py"
       ],
       "signExts": [
         ".node",

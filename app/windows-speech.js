@@ -1,18 +1,41 @@
-// Instant push-to-talk on Windows: keeps windows-speech.ps1 (the speech
-// recognizer built into Windows) loaded, opens the microphone only while
-// the keys are held, and returns the words as soon as they are let go.
-// Nothing is downloaded and no audio leaves the computer.
+// Instant push-to-talk: keeps a speech helper loaded, opens the microphone
+// only while the keys are held, and returns the words as soon as they are
+// let go. No audio leaves the computer. Two helpers speak the same
+// line protocol:
+//   - Parakeet (sherpa-speech.py): an accurate open model run by sherpa-onnx
+//     in a Python of your choice, when SIDPILOT_SPEECH_PYTHON and
+//     SIDPILOT_SPEECH_MODEL are set;
+//   - otherwise windows-speech.ps1, the recognizer built into Windows.
+const fs = require("node:fs");
 const path = require("node:path");
 const { spawn } = require("node:child_process");
 
-const script = path
-  .join(__dirname, "windows-speech.ps1")
-  .replace(/app\.asar([\\/])/, "app.asar.unpacked$1");
+const unpacked = (name) =>
+  path.join(__dirname, name).replace(/app\.asar([\\/])/, "app.asar.unpacked$1");
+const script = unpacked("windows-speech.ps1");
+const pythonScript = unpacked("sherpa-speech.py");
+
+// The Parakeet helper, only for an absolute python(w).exe and a model
+// folder holding tokens.txt; anything else means the Windows recognizer.
+function parakeet(env = process.env, exists = fs.existsSync) {
+  const python = env.SIDPILOT_SPEECH_PYTHON;
+  const model = env.SIDPILOT_SPEECH_MODEL;
+  if (typeof python !== "string" || typeof model !== "string") return null;
+  if (!path.isAbsolute(python) || !path.isAbsolute(model)) return null;
+  if (!/^pythonw?(?:3(?:\.\d+)?)?(?:\.exe)?$/i.test(path.basename(python)))
+    return null;
+  if (!exists(python) || !exists(path.join(model, "tokens.txt"))) return null;
+  return { python, model };
+}
 
 // Common slips of the recognizer in short commands.
 function tidy(text) {
   return String(text || "")
     .replace(/\s+/g, " ")
+    .replace(/[.!?]+$/, "")
+    .replace(/\bMR\b/g, "Mr")
+    .replace(/\b(\d+) ?p\.m\b\.?/gi, "$1 pm")
+    .replace(/\b(\d+) ?a\.m\b\.?/gi, "$1 am")
     .replace(/\b(?:in|and an|an) (click|open|play|search|type)\b/gi, "and $1")
     .replace(/\bblue tooth\b/gi, "bluetooth")
     .replace(/\bwi[ -]fi\b/gi, "wifi")
@@ -35,23 +58,31 @@ function start({
   apps = [],
   run = spawn,
   onPartial = () => {},
+  onLevel = () => {},
   platform = process.platform,
+  model = null, // { python, model } from parakeet()
 } = {}) {
-  if (platform !== "win32") return null;
+  if (!model && platform !== "win32") return null;
   // A fixed script with fixed arguments and no shell. Only "start", "stop",
   // "cancel", "quit" and the app names (as JSON) are ever written to it.
-  const child = run(
-    "powershell.exe",
-    [
-      "-NoProfile",
-      "-NonInteractive",
-      "-ExecutionPolicy",
-      "Bypass",
-      "-File",
-      script,
-    ],
-    { stdio: ["pipe", "pipe", "ignore"], windowsHide: true },
-  );
+  // Python runs isolated (-I): no user site packages, no current folder.
+  const child = model
+    ? run(model.python, ["-I", pythonScript, model.model], {
+        stdio: ["pipe", "pipe", "ignore"],
+        windowsHide: true,
+      })
+    : run(
+        "powershell.exe",
+        [
+          "-NoProfile",
+          "-NonInteractive",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-File",
+          script,
+        ],
+        { stdio: ["pipe", "pipe", "ignore"], windowsHide: true },
+      );
   let alive = true;
   let waiting = null; // resolves the words after "stop"
   let readyDone;
@@ -75,8 +106,13 @@ function start({
       if (!m) continue;
       if (m.ready) readyDone(true);
       else if (typeof m.partial === "string") onPartial(tidy(m.partial));
+      else if (typeof m.level === "number") onLevel(m.level);
       else if (typeof m.text === "string") finish(tidy(m.text));
-      else if (typeof m.error === "string") finish("");
+      else if (typeof m.error === "string") {
+        finish("");
+        // A helper that failed to load never becomes ready.
+        if (/^Speech model/.test(m.error)) readyDone(false);
+      }
     }
   });
   const gone = () => {
@@ -131,4 +167,4 @@ function start({
   };
 }
 
-module.exports = { start, tidy, message, script };
+module.exports = { start, tidy, message, script, pythonScript, parakeet };

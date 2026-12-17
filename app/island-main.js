@@ -253,7 +253,9 @@ function start({
     onSpeech &&
     windowsSpeech.start({
       apps: catalog.appNames(),
+      model: windowsSpeech.parakeet(),
       onPartial: () => send({ level: 0.7 }),
+      onLevel: (level) => send({ level }),
     });
   let held = false;
   let since = 0;

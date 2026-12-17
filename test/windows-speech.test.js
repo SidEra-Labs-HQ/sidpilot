@@ -68,6 +68,11 @@ test("transcripts are tidied and junk lines ignored", () => {
     "play mr B's latest video",
   );
   assert.equal(tidy("search you tube for cats"), "search youtube for cats");
+  assert.equal(tidy("Open calculator."), "Open calculator");
+  assert.equal(
+    tidy("Remind me to call mom at 6 p.m."),
+    "Remind me to call mom at 6 pm",
+  );
   assert.equal(message("not json"), null);
   assert.equal(message("5"), null);
 });
@@ -94,4 +99,50 @@ test("push-to-talk is Ctrl and Alt held together", () => {
   );
   assert.match(src, /driver\.keyHeld\(CTRL\) && driver\.keyHeld\(ALT\)/);
   assert.doesNotMatch(src, /RIGHT_ALT/);
+});
+
+test("Parakeet runs only from an absolute Python and a real model folder", () => {
+  const { parakeet, pythonScript } = require("../app/windows-speech");
+  const py = path.resolve("/py/python.exe");
+  const dir = path.resolve("/models/parakeet");
+  const yes = () => true;
+  assert.deepEqual(
+    parakeet({ SIDPILOT_SPEECH_PYTHON: py, SIDPILOT_SPEECH_MODEL: dir }, yes),
+    { python: py, model: dir },
+  );
+  assert.equal(
+    parakeet(
+      { SIDPILOT_SPEECH_PYTHON: "python.exe", SIDPILOT_SPEECH_MODEL: dir },
+      yes,
+    ),
+    null,
+  );
+  assert.equal(
+    parakeet(
+      {
+        SIDPILOT_SPEECH_PYTHON: path.resolve("/x/cmd.exe"),
+        SIDPILOT_SPEECH_MODEL: dir,
+      },
+      yes,
+    ),
+    null,
+  );
+  assert.equal(
+    parakeet(
+      { SIDPILOT_SPEECH_PYTHON: py, SIDPILOT_SPEECH_MODEL: dir },
+      () => false,
+    ),
+    null,
+  );
+  let call;
+  const child = fakeHelper();
+  start({
+    model: { python: py, model: dir },
+    run: (exe, args) => ((call = { exe, args }), child),
+    platform: "linux",
+  });
+  assert.deepEqual(call, { exe: py, args: ["-I", pythonScript, dir] });
+  const src = fs.readFileSync(pythonScript, "utf8");
+  assert.doesNotMatch(src, /\b(?:subprocess|os\.system|eval|exec)\(/);
+  assert.doesNotMatch(src, /urllib|requests|socket|http/);
 });
