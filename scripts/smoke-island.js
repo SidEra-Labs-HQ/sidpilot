@@ -57,7 +57,12 @@ app
     );
     // A fresh profile has no connection yet, so the welcome screen opens in
     // the bar (settings are the one thing the bar still shows).
-    const bar = find("bar.html");
+    // The bar shows a moment after the island; wait for it.
+    let bar;
+    for (let i = 0; i < 100 && !bar?.isVisible(); i++) {
+      bar = find("bar.html");
+      await wait(50);
+    }
     const text = () =>
       bar.webContents.executeJavaScript("document.body.innerText");
     assert(bar?.isVisible(), "The welcome screen shows on first launch");

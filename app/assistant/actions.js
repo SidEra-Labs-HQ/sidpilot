@@ -1,3 +1,4 @@
+const { siteSearch } = require("./catalog");
 // Carries out an intent. Every effect goes through an injected function, so
 // tests use fakes and nothing touches the real desktop. No intent text ever
 // reaches a shell: apps start from fixed paths, sites are fixed https URLs
@@ -18,9 +19,11 @@ const vk = {
 
 function searchUrl(query, engine = "web") {
   const q = encodeURIComponent(String(query).slice(0, 200));
-  return engine === "youtube"
-    ? "https://www.youtube.com/results?search_query=" + q
-    : "https://duckduckgo.com/?q=" + q;
+  if (engine === "youtube")
+    return "https://www.youtube.com/results?search_query=" + q;
+  // A site's own search page, from the fixed list in catalog.js.
+  if (Object.hasOwn(siteSearch, engine)) return siteSearch[engine][1] + q;
+  return "https://duckduckgo.com/?q=" + q;
 }
 
 function timeText(ms, now = Date.now()) {
@@ -83,11 +86,15 @@ class Actions {
     research,
     findVideo,
     startSearch = null,
+    openAppId = null,
+    windows = null,
     fileRoots = [],
     now = () => Date.now(),
   }) {
     Object.assign(this, {
       startSearch,
+      openAppId,
+      windows,
       widgets,
       openExternal,
       openPath,
@@ -140,19 +147,32 @@ class Actions {
         return w.message;
       case "open.app": {
         const app = intent.app;
+        // Windows the app already has, to bring one forward if opening it
+        // again shows no new window (single-window apps such as Settings).
+        const had = this.windows
+          ? await this.windows("find", app).catch(() => 0)
+          : 0;
         // A Start-menu shortcut opens as a file; never as a command line.
         try {
+          // A shortcut file opens the way Start does, admin apps included;
+          // then the Start ID; then the fixed command.
           if (app.link) {
             if (!/\.lnk$/i.test(app.link))
               throw Error("Only Start menu shortcuts open.");
             await this.openPath(app.link);
-          } else if (/^[a-z-]+:/.test(app.run))
-            await this.openExternal(app.run);
+          } else if (app.appId && this.openAppId)
+            await this.openAppId(app.appId);
+          else if (/^[a-z-]+:/.test(app.run)) await this.openExternal(app.run);
           else await this.launch(app.run, app.id);
         } catch (e) {
           // A direct launch failed: try the Start menu, like a person would.
           if (!this.startSearch) throw e;
           await this.startSearch(app.label, { signal });
+        }
+        if (had) {
+          await new Promise((r) => setTimeout(r, this.settleMs ?? 1500));
+          if ((await this.windows("find", app).catch(() => 0)) <= had)
+            await this.windows("focus", app).catch(() => 0);
         }
         w.say("Opening " + app.label);
         return w.message;
@@ -164,6 +184,39 @@ class Actions {
         w.say("Opening " + intent.name + " from Start");
         return w.message;
       }
+      case "window": {
+        if (!this.windows) throw Error("Window commands work on Windows only.");
+        const n = await this.windows(
+          intent.op,
+          intent.active ? "active" : intent.app,
+        );
+        const done = {
+          close: "Closing",
+          minimize: "Minimized",
+          maximize: "Maximized",
+          restore: "Restored",
+          focus: "Switched to",
+          minimizeAll: "Minimized",
+        }[intent.op];
+        if (intent.op === "minimizeAll")
+          w.say(
+            n
+              ? `Minimized ${n} window${n > 1 ? "s" : ""}`
+              : "Nothing to minimize",
+          );
+        else if (!n && intent.op === "focus" && intent.app)
+          // Not running yet: open it instead.
+          return this.run(
+            { intent: "open.app", name: intent.name, app: intent.app },
+            { signal },
+          );
+        else w.say(n ? `${done} ${intent.name}` : `${intent.name} isn't open`);
+        return w.message;
+      }
+      case "open.missing": {
+        const name = intent.name.replace(/\b\w/g, (c) => c.toUpperCase());
+        throw Error(`${name} isn't installed on this PC.`);
+      }
       case "open.site":
         if (!/^https:\/\//.test(intent.url))
           throw Error("Only https sites open.");
@@ -172,7 +225,14 @@ class Actions {
         return w.message;
       case "search":
         await this.openExternal(searchUrl(intent.query, intent.engine));
-        w.say("Searching " + intent.query);
+        w.say(
+          "Searching " +
+            (Object.hasOwn(siteSearch, intent.engine) &&
+            intent.engine !== "youtube"
+              ? siteSearch[intent.engine][0] + " for "
+              : "") +
+            intent.query,
+        );
         return w.message;
       case "play":
         if (intent.service === "youtube" && this.findVideo) {

@@ -173,8 +173,6 @@ const negatives = [
   "open the settings and turn on dark mode",
   "scroll down a bit",
   "skip this ad",
-  "close this window",
-  "close spotify",
   "select all the text and copy it",
   "turn up the brightness on this page",
   "summarize this page",

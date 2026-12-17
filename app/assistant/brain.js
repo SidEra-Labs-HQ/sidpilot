@@ -127,7 +127,12 @@ class Brain {
     if (parts.some((p) => p.intent === "open.app" && p.app?.id === "terminal"))
       return null;
     // Only a name the person said is typed into Start, never a model's guess.
-    if (parts.some((p) => p.intent === "open.search")) return null;
+    // Only the person's own words close windows, never a model's rewording.
+    if (parts.some((p) => p.intent === "window" && p.op === "close"))
+      return null;
+    // A model's guess at a name that isn't installed goes on to the agent.
+    if (parts.some((p) => ["open.search", "open.missing"].includes(p.intent)))
+      return null;
     return { ...parsed, via: "small", command };
   }
 }

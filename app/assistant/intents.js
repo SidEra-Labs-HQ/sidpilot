@@ -3,6 +3,8 @@
 // clearly match returns null and goes to the small model, then the vision
 // model.
 
+const { siteSearch } = require("./catalog");
+
 const numbers = {
   a: 1,
   an: 1,
@@ -565,7 +567,10 @@ function parseOne(input, { catalog, now = Date.now() } = {}) {
     !catalog.app(m[1]) &&
     !catalog.site(m[1])
   )
-    return { intent: "file.find", query: m[1] };
+    return {
+      intent: "file.find",
+      query: m[1].replace(/^(?:file|document|pdf)\s+(?:called|named)\s+/, ""),
+    };
   if (
     (m =
       /^(?:find|locate|search for)\s+(?:the\s+)?(?:file|document|pdf)\s+(?:called|named)?\s*(.+)$/.exec(
@@ -573,6 +578,57 @@ function parseOne(input, { catalog, now = Date.now() } = {}) {
       ))
   )
     return { intent: "file.find", query: m[1] };
+
+  // --- Windows: close, minimise, maximise, restore, switch to
+  if (
+    /^(?:minimi[sz]e (?:everything|all(?: (?:the |my )?windows)?)|show (?:me )?(?:the |my )?desktop|hide (?:everything|all(?: (?:the |my )?windows)?))$/.test(
+      text,
+    )
+  )
+    return { intent: "window", op: "minimizeAll" };
+  if (
+    (m =
+      /^(close|quit|exit|minimi[sz]e|hide|maximi[sz]e|restore|unminimi[sz]e|switch to|go back to|focus(?: on)?)\s+(.+?)(?:\s+(?:app|application|program|window|windows))?$/.exec(
+        text,
+      ))
+  ) {
+    const op =
+      {
+        close: "close",
+        quit: "close",
+        exit: "close",
+        hide: "minimize",
+        restore: "restore",
+        unminimise: "restore",
+        unminimize: "restore",
+      }[m[1]] ||
+      (/^minimi/.test(m[1])
+        ? "minimize"
+        : /^maximi/.test(m[1])
+          ? "maximize"
+          : "focus");
+    const target = m[2];
+    if (
+      /^(?:this|it|that|the window|this window|that window|the current window|current window)$/.test(
+        target,
+      )
+    )
+      return { intent: "window", op, active: true, name: "this window" };
+    const app = catalog?.app(target);
+    if (app) return { intent: "window", op, name: app.label, app };
+    // Any other plain app name: matched by window title only.
+    if (
+      catalog &&
+      /^[a-z0-9][a-z0-9 .&+-]{1,38}$/.test(target) &&
+      target.split(" ").length <= 3 &&
+      !/\b(?:the|my|a|an|this|that|all|every|last|email|tab|tabs|message|file|document|deal|door|account|eyes)\b/.test(
+        target,
+      )
+    ) {
+      const label = target.replace(/\b\w/g, (c) => c.toUpperCase());
+      return { intent: "window", op, name: label, app: { label } };
+    }
+  }
 
   // --- Opening apps and websites
   if (
@@ -624,6 +680,10 @@ function parseOne(input, { catalog, now = Date.now() } = {}) {
     // An app the catalogue doesn't know: find it in the Start menu.
     const installed = startable(text, target) && catalog?.startName?.(target);
     if (installed) return { intent: "open.search", name: installed };
+    // A plain app name that isn't in the Start menu: say so at once rather
+    // than searching the web or handing a guess to the screen agent.
+    if (startable(text, target) && catalog?.knowsStart?.())
+      return { intent: "open.missing", name: target };
   }
   return null;
 }
@@ -696,6 +756,50 @@ function latestVideo(raw) {
   return null;
 }
 
+// "go to walmart and find an alienware laptop", "search amazon for usb c
+// cables", "find a ps5 on ebay": the site's own search page.
+const siteNames = Object.keys(siteSearch)
+  .sort((a, b) => b.length - a.length)
+  .map((k) => k.replace(/ /g, "\\s+"))
+  .join("|");
+const findVerb = String.raw`(?:search(?: for)?|find(?: me)?|look(?: for| up)|shop for|browse(?: for)?|get me|check(?: out)?|show me)`;
+const siteForms = [
+  new RegExp(
+    String.raw`^(?:(?:go to|open|visit|head to|get on|pull up|launch|use)\s+)(?:the\s+)?(${siteNames})(?:\.com)?(?:\s+(?:website|site|app))?\s*,?\s+(?:and\s+|then\s+|and then\s+)+${findVerb}\s+(.+)$`,
+  ),
+  new RegExp(
+    String.raw`^(?:search|look up|check)\s+(${siteNames})(?:\.com)?\s+for\s+(.+)$`,
+  ),
+  new RegExp(String.raw`^${findVerb}\s+(.+?)\s+on\s+(${siteNames})(?:\.com)?$`),
+];
+function searchInSite(raw) {
+  const text = raw
+    .toLowerCase()
+    .replace(/[’']/g, "")
+    .replace(/[?.!]+$/, "")
+    .replace(/^(?:(?:can|could|would) you\s+|please\s+|hey\s+)+/, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  for (const [i, form] of siteForms.entries()) {
+    const m = form.exec(text);
+    if (!m) continue;
+    const [where, what] = i === 2 ? [m[2], m[1]] : [m[1], m[2]];
+    const query = what
+      .replace(/^(?:a|an|some|the|me)\s+/, "")
+      .replace(/\s+(?:on there|there|on it|for me)$/, "")
+      .trim();
+    const key = where.replace(/\s+/g, " ");
+    // YouTube and Spotify keep their own handling (play, latest video).
+    if (!query || query.length > 120 || deictic.test(query)) return null;
+    if (/^(?:youtube|spotify)$/.test(key) && /^(?:play|watch)\b/.test(what))
+      return null;
+    if (key === "youtube")
+      return { intent: "search", query, engine: "youtube" };
+    return { intent: "search", query, engine: key };
+  }
+  return null;
+}
+
 // One request, or a compound one ("set a timer for 5 minutes and add eggs
 // to my shopping list") whose every part the rules understand. If any part
 // isn't understood, the whole request is parsed as one, or handed over.
@@ -706,6 +810,8 @@ function parse(input, options = {}, depth = 0) {
   // "play the latest mkbhd video", "play mrbeast's newest video": one play.
   const latest = latestVideo(raw);
   if (latest) return latest;
+  const inSite = searchInSite(raw);
+  if (inSite) return inSite;
   // "open youtube and search for X" is one YouTube search.
   const site =
     /^(?:(?:can|could) you\s+|please\s+)?(?:open|go to|launch|start|pull up)\s+(youtube|spotify)\s*,?\s+(?:and\s+|then\s+|and then\s+)?(search(?: for)?|look up|find|play|put on)\s+(.+?)[?.!]*$/i.exec(

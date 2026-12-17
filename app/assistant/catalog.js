@@ -1,6 +1,6 @@
 // What the assistant can open, by name. The small model only ever picks a
 // name from these lists; it never supplies a path, command or URL itself.
-const { readdirSync, statSync } = require("node:fs");
+const { readdirSync, statSync, existsSync } = require("node:fs");
 const path = require("node:path");
 
 // Built-in Windows apps and common installs. `run` is an executable started
@@ -114,6 +114,43 @@ const sites = {
   outlook: "https://outlook.live.com/",
   twitch: "https://www.twitch.tv/",
   pinterest: "https://www.pinterest.com/",
+  walmart: "https://www.walmart.com/",
+  ebay: "https://www.ebay.com/",
+  "best buy": "https://www.bestbuy.com/",
+  bestbuy: "https://www.bestbuy.com/",
+  target: "https://www.target.com/",
+  newegg: "https://www.newegg.com/",
+  etsy: "https://www.etsy.com/",
+};
+
+// Searching inside a site: its own search page, the words appended.
+const siteSearch = {
+  amazon: ["Amazon", "https://www.amazon.com/s?k="],
+  walmart: ["Walmart", "https://www.walmart.com/search?q="],
+  ebay: ["eBay", "https://www.ebay.com/sch/i.html?_nkw="],
+  "best buy": ["Best Buy", "https://www.bestbuy.com/site/searchpage.jsp?st="],
+  bestbuy: ["Best Buy", "https://www.bestbuy.com/site/searchpage.jsp?st="],
+  target: ["Target", "https://www.target.com/s?searchTerm="],
+  newegg: ["Newegg", "https://www.newegg.com/p/pl?d="],
+  etsy: ["Etsy", "https://www.etsy.com/search?q="],
+  youtube: ["YouTube", "https://www.youtube.com/results?search_query="],
+  google: ["Google", "https://www.google.com/search?q="],
+  wikipedia: ["Wikipedia", "https://en.wikipedia.org/w/index.php?search="],
+  github: ["GitHub", "https://github.com/search?q="],
+  reddit: ["Reddit", "https://www.reddit.com/search/?q="],
+  "stack overflow": ["Stack Overflow", "https://stackoverflow.com/search?q="],
+  "google maps": ["Google Maps", "https://www.google.com/maps/search/"],
+  maps: ["Google Maps", "https://www.google.com/maps/search/"],
+  netflix: ["Netflix", "https://www.netflix.com/search?q="],
+  spotify: ["Spotify", "https://open.spotify.com/search/"],
+  twitch: ["Twitch", "https://www.twitch.tv/search?term="],
+  pinterest: ["Pinterest", "https://www.pinterest.com/search/pins/?q="],
+  linkedin: [
+    "LinkedIn",
+    "https://www.linkedin.com/search/results/all/?keywords=",
+  ],
+  x: ["X", "https://x.com/search?q="],
+  twitter: ["X", "https://x.com/search?q="],
 };
 
 function normal(text) {
@@ -224,6 +261,58 @@ function closest(map, n, keyOf, minLength = 4) {
 // A name that can be typed into the Start menu (see start-search.js).
 const START_NAME = /^[\p{L}\p{N}][\p{L}\p{N} .&'+-]{0,38}[\p{L}\p{N}.+]$/u;
 
+// A Start menu app ID: "Chrome", "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"
+// or "{GUID}\\Folder\\app.exe". No URLs, quotes, spaces at the ends or
+// switches.
+function startId(id) {
+  const t = id.trim();
+  return (
+    t === id &&
+    t.length <= 260 &&
+    /^[\p{L}\p{N}{]/u.test(t) &&
+    !/[\s"'<>|&;^%`]|:\/\/|^[a-z][a-z0-9+.-]*:(?!\\)/i.test(t.replace(/ /g, ""))
+  );
+}
+
+// Windows known-folder IDs that Get-StartApps puts in front of a path.
+const knownFolders = {
+  "{6D809377-6AF0-444B-8957-A3773F02200E}": "ProgramW6432",
+  "{7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E}": "ProgramFiles(x86)",
+  "{F38BF404-1D43-42F2-9305-67DE0B28FC23}": "SystemRoot",
+  "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}": "SYSTEM32",
+};
+// True if a Start app ID points at a program that is no longer there: a
+// path to a missing .exe, or a Squirrel app (Discord, Teams classic) whose
+// app folder was removed. Store and other IDs can't be checked: false.
+function missingProgram(
+  appId,
+  { exists = existsSync, env = process.env, readdir = readdirSync } = {},
+) {
+  const squirrel = /^com\.squirrel\.([\w-]+)\.[\w-]+$/i.exec(appId);
+  if (squirrel && env.LOCALAPPDATA) {
+    const dir = path.win32.join(env.LOCALAPPDATA, squirrel[1]);
+    if (!exists(dir)) return false;
+    try {
+      return !readdir(dir).some((d) => /^app-\d/.test(d));
+    } catch {
+      return false;
+    }
+  }
+  if (!/\.exe$/i.test(appId)) return false;
+  let file = appId;
+  const known = /^(\{[0-9A-F-]{36}\})\\(.+)$/i.exec(appId);
+  if (known) {
+    const name = knownFolders[known[1].toUpperCase()];
+    const root =
+      name === "SYSTEM32"
+        ? env.SystemRoot && path.win32.join(env.SystemRoot, "System32")
+        : env[name];
+    if (!root) return false;
+    file = path.win32.join(root, known[2]);
+  } else if (!/^[a-z]:\\/i.test(appId)) return false;
+  return !exists(file);
+}
+
 class Catalog {
   constructor({ installed = {}, startApps = [] } = {}) {
     this.setStartApps(startApps);
@@ -234,14 +323,7 @@ class Catalog {
     }
     // Installed shortcuts add names but never replace the fixed list, and
     // only .lnk files found in the Start menu are kept.
-    this.installed = new Map();
-    for (const [name, link] of Object.entries(installed)) {
-      const key = normal(name);
-      if (!key || this.apps.has(key) || typeof link !== "string") continue;
-      if (!/\.lnk$/i.test(link)) continue;
-      const label = path.basename(link).replace(/\.lnk$/i, "") || key;
-      this.installed.set(key, { id: "lnk:" + key, label, link });
-    }
+    this.setInstalled(installed);
     this.sites = new Map(Object.entries(sites).map(([k, v]) => [normal(k), v]));
   }
   // An app by name. Exact names first (the fixed list, then installed
@@ -254,9 +336,67 @@ class Catalog {
       .trim();
     if (!n) return null;
     const exact = this.apps.get(n) || this.installed.get(n);
-    if (exact || !fuzzy) return exact || null;
+    if (exact) return this.withStartId(exact, n);
+    // A Start app opens here only by its ID; a bare name goes to Start search.
+    const byId = (e) => (e?.appId ? e : null);
+    const start = byId(this.startApp(n, { fuzzy: false }));
+    if (start || !fuzzy) return start;
     const id = (a) => a.id;
-    return closest(this.apps, n, id) || closest(this.installed, n, id);
+    const close = closest(this.apps, n, id) || closest(this.installed, n, id);
+    return close ? this.withStartId(close, n) : byId(this.startApp(n));
+  }
+  // The same app with its Start menu ID, when it is installed, so it opens
+  // the way Start opens it rather than through a command that may be missing.
+  withStartId(app, n) {
+    const key = normal(app.label);
+    if (this.broken.has(key) || this.broken.has(n)) return null;
+    const hit = this.startApps.get(key) || this.startApps.get(n) || null;
+    const link = app.link || this.links.get(key);
+    return {
+      ...app,
+      ...(link && { link }),
+      ...(hit?.appId && { appId: hit.appId }),
+    };
+  }
+  // Start menu shortcuts (name to .lnk path), read again on refresh.
+  setInstalled(installed = {}) {
+    this.installed = new Map();
+    // Every Start menu shortcut by name, fixed-list apps included: a shortcut
+    // opens the way Start does, also for apps that need admin rights.
+    this.links = new Map();
+    for (const [name, link] of Object.entries(installed)) {
+      const key = normal(name);
+      if (!key || typeof link !== "string" || !/\.lnk$/i.test(link)) continue;
+      // Only a shortcut named exactly like the app ("Task Manager.lnk").
+      if (normal(path.basename(link).replace(/\.lnk$/i, "")) === key)
+        this.links.set(key, link);
+      if (this.apps.has(key)) continue;
+      const label = path.basename(link).replace(/\.lnk$/i, "") || key;
+      this.installed.set(key, { id: "lnk:" + key, label, link });
+    }
+  }
+  // An installed Start app by name: exact, then (fuzzy) the one name that
+  // holds every word asked for with the fewest extra words ("chrome" is
+  // Google Chrome, not Chrome Remote Desktop), then a close spelling.
+  startApp(n, { fuzzy = true } = {}) {
+    const entry = (e) =>
+      e && { id: "start:" + normal(e.name), label: e.name, appId: e.appId };
+    const exact = this.startApps.get(n);
+    if (exact || !fuzzy || n.length < 3) return entry(exact) || null;
+    const words = n.split(" ");
+    let best = null;
+    let extra = Infinity;
+    let tie = false;
+    for (const [key, e] of this.startApps) {
+      const have = key.split(" ");
+      if (!words.every((w) => have.includes(w))) continue;
+      const more = have.length - words.length;
+      if (more < extra) [best, extra, tie] = [e, more, false];
+      else if (more === extra) tie = true;
+    }
+    if (best && !tie) return entry(best);
+    if (tie) return null;
+    return entry(closest(this.startApps, n, (e) => e.name));
   }
   site(name, { fuzzy = false } = {}) {
     const n = normal(name)
@@ -270,12 +410,26 @@ class Catalog {
   }
   // Names of apps installed in the Start menu (Get-StartApps), including
   // Store apps that have no shortcut file.
-  setStartApps(names) {
+  // Each is a name or { name, appId } from Get-StartApps. An ID is kept only
+  // if it can't be a web link, a command line or more than one argument.
+  setStartApps(list, { exists = existsSync, env = process.env } = {}) {
     this.startApps = new Map();
-    for (const name of Array.isArray(names) ? names : []) {
+    // Start entries whose program is gone (an uninstalled app's leftover
+    // shortcut) count as not installed.
+    this.broken = new Set();
+    for (const item of Array.isArray(list) ? list : []) {
+      const name = typeof item === "string" ? item : item?.name;
       if (typeof name !== "string" || !START_NAME.test(name.trim())) continue;
       const key = normal(name);
-      if (key && !this.startApps.has(key)) this.startApps.set(key, name.trim());
+      if (!key || this.startApps.has(key)) continue;
+      const id = typeof item === "object" ? item.appId : null;
+      const appId =
+        typeof id === "string" && startId(id) ? id.trim() : undefined;
+      if (appId && missingProgram(appId, { exists, env })) {
+        this.broken.add(key);
+        continue;
+      }
+      this.startApps.set(key, { name: name.trim(), appId });
     }
   }
   // The installed name to search Start for, or null. Only installed names,
@@ -285,9 +439,12 @@ class Catalog {
       .replace(/ (?:app|application|program)$/, "")
       .trim();
     if (!n) return null;
-    return (
-      this.startApps.get(n) || closest(this.startApps, n, (v) => v) || null
-    );
+    return this.startApp(n)?.label || null;
+  }
+  // True once the installed Start apps are known, so a missing name is
+  // really missing rather than not loaded yet.
+  knowsStart() {
+    return this.startApps.size > 0;
   }
   appNames() {
     return [
@@ -304,4 +461,12 @@ class Catalog {
   }
 }
 
-module.exports = { Catalog, apps, sites, normal, startMenu };
+module.exports = {
+  Catalog,
+  apps,
+  sites,
+  siteSearch,
+  normal,
+  startMenu,
+  missingProgram,
+};

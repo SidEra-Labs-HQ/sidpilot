@@ -330,3 +330,41 @@ test("research stops when cancelled", async () => {
   });
   await assert.rejects(r.run("x", { signal: controller.signal }));
 });
+
+test("research asks the small model once, with short excerpts", async () => {
+  const filler = "Unrelated cookie banner text goes here for a while. ".repeat(
+    80,
+  );
+  const facts = "The Eiffel Tower opened in Paris in 1889 for the fair. ";
+  const pages = {
+    "html.duckduckgo.com":
+      '<a class="result__a" href="https://a.example/">A</a>' +
+      '<a class="result__a" href="https://b.example/">B</a>',
+    "a.example": `<p>${filler}</p><p>${facts.repeat(3)}</p>`,
+    "b.example": `<p>${facts}</p><p>${filler}</p>`,
+  };
+  const asked = [];
+  const r = new Researcher({
+    request: async (url) =>
+      new Response(pages[new URL(url).hostname], {
+        headers: { "content-type": "text/html" },
+      }),
+    pages: 3,
+    ask: async (system, user) => (asked.push(user), "It opened in 1889 [1]."),
+  });
+  const result = await r.run("eiffel tower history");
+  assert.equal(asked.length, 1);
+  assert.ok(asked[0].length < 3000, "only short excerpts reach the model");
+  assert.match(asked[0], /1889/);
+  assert.equal(result.sources.length, 2);
+});
+
+test("research says clearly when the search can't be reached", async () => {
+  const r = new Researcher({
+    request: async () => {
+      throw new TypeError("fetch failed");
+    },
+    ask: async () => "x",
+  });
+  await assert.rejects(r.run("x"), /needs the internet/);
+});

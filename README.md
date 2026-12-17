@@ -135,6 +135,8 @@ Everyday requests are answered in the island itself, in about a millisecond and 
 | `pause` · `next song` · `what's playing` | Music controls and the current song. |
 | `volume 30` · `mute` | Windows volume. |
 | `open spotify` · `open youtube` · `find my resume` | Apps, sites and files. |
+| `close notepad` · `minimize spotify` · `maximize this window` · `switch to word` · `show the desktop` | Window controls for any open app. |
+| `go to walmart and find an alienware laptop` · `search ebay for a ps5` | The store's or site's own search results. |
 | `research the best budget laptops for students` | A cited summary written by the local model. |
 
 Rules handle the usual wording. Other phrasings go to a small local model (Qwen3.5-2B, about 1.2 GB) on `http://127.0.0.1:8092/v1`, which maps them to the same commands in about 1–2 seconds on a laptop CPU. Anything about the screen ("click the blue button") goes to your normal connection. SidPilot starts the small model itself when you tell it where [llama.cpp](https://github.com/ggml-org/llama.cpp)'s `llama-server` and the model file are, and stops it on quit:
@@ -145,6 +147,8 @@ setx SIDPILOT_SMALL_GGUF "C:\path\to\Qwen3.5-2B-Q4_K_M.gguf"
 ```
 
 Or put `{ "server": "…", "file": "…" }` in `small-model.json` in SidPilot's user data folder. Without either, the rules still answer the usual wording.
+
+Any app in the Start menu opens by name, including one installed after SidPilot started: an unknown name makes SidPilot read the Start menu again. An app that isn't installed, or whose program is gone, gets "X isn't installed on this PC" and nothing opens. Opening an app that is already open brings its window forward. Press <kbd>Esc</kbd> while the island is working (a Start search, a YouTube lookup, research, a request with several steps) to stop it; nothing more runs.
 
 ### Local only
 

@@ -12,6 +12,7 @@ const { Assistant } = require("./assistant");
 const { Researcher, localAsk } = require("./assistant/research");
 const { nowPlaying } = require("./assistant/now-playing");
 const { startSearch } = require("./start-search");
+const windowControl = require("./window-control");
 
 // Hold Ctrl and Alt together to talk (virtual-key codes for either side).
 const CTRL = 0x11;
@@ -25,10 +26,10 @@ const debug =
 const width = 340;
 const height = 360;
 
-function launchExe(exe) {
+function launchExe(exe, args = []) {
   return new Promise((resolve, reject) => {
     // No shell: the name is one of the fixed catalogue entries.
-    const child = spawn(exe, [], {
+    const child = spawn(exe, args, {
       detached: true,
       stdio: "ignore",
       windowsHide: false,
@@ -74,22 +75,42 @@ function start({
     // Start-menu apps are a bonus; the fixed list still works.
   }
   const catalog = new Catalog({ installed });
-  // Installed Start-menu app names, Store apps included, for "open <app>"
-  // through Start search. A fixed command with no input; errors are ignored.
-  if (process.platform === "win32")
-    execFile(
-      "powershell.exe",
-      [
-        "-NoProfile",
-        "-NonInteractive",
-        "-Command",
-        "Get-StartApps | Select-Object -ExpandProperty Name",
-      ],
-      { windowsHide: true, timeout: 15000 },
-      (error, stdout) => {
-        if (!error) catalog.setStartApps(String(stdout).split(/\r?\n/));
-      },
-    );
+  // Installed Start-menu apps (name and Start ID), Store apps included. A
+  // fixed command with no input; errors are ignored. Read again when a name
+  // isn't found, so apps installed since SidPilot started are found too.
+  let readAt = 0;
+  const readStartApps = () =>
+    process.platform !== "win32"
+      ? Promise.resolve()
+      : new Promise((resolve) => {
+          readAt = Date.now();
+          execFile(
+            "powershell.exe",
+            [
+              "-NoProfile",
+              "-NonInteractive",
+              "-Command",
+              "Get-StartApps | ForEach-Object { $_.Name + [char]9 + $_.AppID }",
+            ],
+            { windowsHide: true, timeout: 15000 },
+            (error, stdout) => {
+              if (!error) {
+                try {
+                  installed = startMenu();
+                } catch {}
+                catalog.setInstalled?.(installed);
+                catalog.setStartApps(
+                  String(stdout)
+                    .split(/\r?\n/)
+                    .map((line) => line.split("\t"))
+                    .map(([name, appId]) => ({ name, appId })),
+                );
+              }
+              resolve();
+            },
+          );
+        });
+  readStartApps();
   const widgets = new Widgets({ file: path.join(userData, "island.json") });
   const researcher = new Researcher({
     ask: localAsk({ baseUrl, model }),
@@ -99,6 +120,21 @@ function start({
     widgets,
     openExternal: (url) => shell.openExternal(url),
     findVideo: (query, options) => findVideo(query, options),
+    // An installed app by its Start menu ID, the way Start itself opens it.
+    // The ID comes from Get-StartApps (see catalog.setStartApps); one
+    // argument to Explorer, no shell.
+    openAppId:
+      process.platform === "win32"
+        ? (appId) => launchExe("explorer.exe", ["shell:AppsFolder\\" + appId])
+        : null,
+    // Close, minimise, maximise, restore or switch to an app's windows.
+    windows:
+      process.platform === "win32"
+        ? async (op, target) =>
+            op === "minimizeAll"
+              ? windowControl.minimizeAll()
+              : windowControl.control(op, target)
+        : null,
     startSearch:
       process.platform === "win32" && driver.windowClass
         ? (name, { signal } = {}) => startSearch(name, { driver, signal })
@@ -369,9 +405,17 @@ function start({
       busy = controller;
       const abort = () => controller.abort();
       signal?.addEventListener("abort", abort, { once: true });
-      const intent = await assistant.understand(text, {
+      let intent = await assistant.understand(text, {
         signal: controller.signal,
       });
+      // Not in the Start menu we read: maybe just installed. Read it again.
+      if (intent?.intent === "open.missing" && Date.now() - readAt > 10000) {
+        await readStartApps();
+        intent = await assistant.understand(text, {
+          signal: controller.signal,
+        });
+      }
+      if (controller.signal.aborted) return "Stopped";
       if (!intent) return null;
       send({ state: intent.intent === "research" ? "thinking" : "acting" });
       try {
@@ -381,6 +425,8 @@ function start({
         send({ state: "idle" });
         return message;
       } catch (e) {
+        // Stopped with Esc: stop() already said so.
+        if (controller.signal.aborted) return "Stopped";
         send({ state: "error" });
         widgets.say(e.message);
         setTimeout(() => send({ state: "idle" }), 900);
@@ -389,8 +435,23 @@ function start({
         signal?.removeEventListener("abort", abort);
       }
     },
+    // Opens the first of these names that is installed in the Start menu,
+    // through Start search. False if none is installed.
+    async openFromStart(names) {
+      const name = names.map((n) => catalog.startName(n)).find(Boolean);
+      if (!name) return false;
+      // By its Start ID when known, else typed into Start search.
+      const appId = catalog.app(name, { fuzzy: false })?.appId;
+      if (appId && actions.openAppId) await actions.openAppId(appId);
+      else if (actions.startSearch) await actions.startSearch(name);
+      else return false;
+      return true;
+    },
     stop() {
+      const running = busy && !busy.signal.aborted;
       busy?.abort();
+      busy = null;
+      if (running) widgets.say("Stopped");
       send({ state: "idle" });
     },
     dispose() {

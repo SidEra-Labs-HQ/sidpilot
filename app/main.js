@@ -571,7 +571,9 @@ function stop(message = "") {
   globalShortcut.unregister("Escape");
   ui("reset");
   status(message);
-  island?.state("idle");
+  // Abort whatever the assistant is doing (search, research, a multi-step
+  // request); its result is dropped, and nothing more runs.
+  island?.stop();
 }
 function listeningTip() {
   return liveModels[provider()] || provider() === "minicpm"
@@ -720,6 +722,12 @@ async function openProgram(name) {
         child.unref();
         resolve();
       });
+    }).catch(async (e) => {
+      // "chrome.exe" isn't on PATH on every PC. If the app is installed in
+      // the Start menu, open it from there, like a person would.
+      if (e.code !== "ENOENT" || !island?.openFromStart) throw e;
+      if (!(await island.openFromStart([programs[name][0], name])))
+        throw Error(programs[name][0] + " isn't installed.");
     });
   else await shell.openExternal(target);
 }
@@ -1434,10 +1442,17 @@ async function runCommand(event, input) {
   const saved = isWorkflow(input);
   // File operations stay local on GNOME. Replay still requests sharing.
   const localWorkflow = driver.gnome && saved && managesWorkflows(input);
-  if (!saved && !step && island) {
+  // "Open <app>" goes to the island first: its catalogue opens installed
+  // apps by their Start menu ID. opensky's fixed list (chrome.exe, Store IDs)
+  // is only the fallback. Folders keep the local command.
+  const openApp =
+    step?.action === "open" && !folders.includes(step.text) && !!island;
+  if (!saved && (!step || openApp) && island) {
     const token = epoch;
     busy = true;
     ui("busy", true);
+    // Esc stops the fast assistant too: Start search, YouTube, research.
+    watchEscape();
     const message = await island
       .handle(input)
       .catch((e) => (debugLog("assistant failed:", e.message), null));
@@ -1446,6 +1461,7 @@ async function runCommand(event, input) {
     if (message) return finish(message);
     busy = false;
     ui("busy", false);
+    globalShortcut.unregister("Escape");
   }
   if (!saved && !step && !configured() && !target) {
     ui("setup", input);

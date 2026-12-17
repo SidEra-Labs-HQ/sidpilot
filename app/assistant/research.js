@@ -1,11 +1,11 @@
-// Long research tasks: search the web, read the top pages, take notes with
-// the small local model, then write a summary with sources. There is no
+// Long research tasks: search the web, read the top pages, keep the passages
+// about the topic, then the small local model writes a summary with sources. There is no
 // overall time limit; the caller's signal (Stop or Esc) cancels it.
 // Destinations: html.duckduckgo.com for the search, then the https result
 // pages themselves. Page text goes only to the local model.
 
 const maxPage = 600000; // bytes read from one page
-const maxChars = 6000; // characters of one page given to the model
+const perPage = 1200; // characters of one page given to the model
 
 function decode(s) {
   return s
@@ -94,41 +94,41 @@ class Researcher {
     { signal = new AbortController().signal, progress = () => {} } = {},
   ) {
     progress(`Searching ${topic}…`);
-    const html = await this.get(
-      "https://html.duckduckgo.com/html/?q=" +
-        encodeURIComponent(topic.slice(0, 200)),
-      signal,
-    );
-    const links = resultLinks(html, this.pages + 3);
-    if (!links.length) throw Error("No search results for " + topic);
-    const notes = [];
-    for (const link of links) {
-      if (notes.length >= this.pages) break;
-      signal.throwIfAborted();
-      progress(
-        `Reading ${new URL(link.url).hostname} (${notes.length + 1}/${this.pages})`,
-      );
-      let text;
-      try {
-        text = pageText(await this.get(link.url, signal)).slice(0, maxChars);
-      } catch (e) {
-        if (signal.aborted) throw e;
-        continue;
-      }
-      if (text.length < 200) continue;
-      const note = await this.ask(
-        "Take short factual notes (at most 6 bullet points) from this web page that help answer the topic. Only use facts in the page. If nothing is relevant, reply NONE.",
-        `Topic: ${topic}\n\nPage: ${link.title}\n\n${text}`,
+    let html;
+    try {
+      html = await this.get(
+        "https://html.duckduckgo.com/html/?q=" +
+          encodeURIComponent(topic.slice(0, 200)),
         signal,
       );
-      if (note && !/^\s*none\b/i.test(note))
-        notes.push({ ...link, note: note.trim() });
+    } catch (e) {
+      if (signal.aborted) throw e;
+      throw Error("Research needs the internet, and the search didn’t answer.");
     }
+    const links = resultLinks(html, this.pages + 3);
+    if (!links.length) throw Error("No search results for " + topic);
+    // The small model runs on the CPU, so read the pages at once and give it
+    // only the passages about the topic, in one request.
+    progress(`Reading ${Math.min(links.length, this.pages)} pages…`);
+    const read = await Promise.all(
+      links.map((link) =>
+        this.get(link.url, signal).then(
+          (page) => ({ ...link, text: pageText(page) }),
+          () => null,
+        ),
+      ),
+    );
+    signal.throwIfAborted();
+    const notes = read
+      .filter((r) => r && r.text.length >= 200)
+      .slice(0, this.pages)
+      .map(({ text, ...link }) => ({ ...link, note: excerpt(text, topic) }))
+      .filter((n) => n.note.length >= 60);
     if (!notes.length)
       throw Error("Couldn’t read any useful pages about " + topic);
     progress("Writing summary…");
     const summary = await this.ask(
-      "Write a clear answer to the topic from these notes: one first sentence that answers it, then up to 6 short bullet points. Cite sources as [1], [2] by number. Don't invent facts.",
+      "Write a clear answer to the topic from these sources: one first sentence that answers it, then up to 6 short bullet points. Cite sources as [1], [2] by number. Only use facts in the sources; don't invent any.",
       `Topic: ${topic}\n\n` +
         notes.map((n, i) => `[${i + 1}] ${n.title}\n${n.note}`).join("\n\n"),
       signal,
@@ -136,6 +136,37 @@ class Researcher {
     const sources = notes.map((n, i) => `[${i + 1}] ${n.title} — ${n.url}`);
     return { topic, summary: summary.trim(), sources, notes };
   }
+}
+
+// The lines of a page that share the most words with the topic, in page
+// order, up to perPage characters.
+function excerpt(text, topic, size = perPage) {
+  const words = new Set(
+    topic
+      .toLowerCase()
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter((w) => w.length > 2),
+  );
+  const lines = text
+    .split(/\n|(?<=[.!?])\s+/)
+    .map((line, i) => ({ line: line.trim(), i }))
+    .filter((l) => l.line.length >= 20 && l.line.length <= 600);
+  const score = (l) =>
+    l.line
+      .toLowerCase()
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter((w) => words.has(w)).length;
+  const picked = [];
+  let used = 0;
+  for (const l of [...lines].sort((a, b) => score(b) - score(a) || a.i - b.i)) {
+    if (used + l.line.length > size) continue;
+    picked.push(l);
+    used += l.line.length + 1;
+  }
+  return picked
+    .sort((a, b) => a.i - b.i)
+    .map((l) => l.line)
+    .join("\n");
 }
 
 // The small model through an OpenAI-compatible server, thinking off.
@@ -166,4 +197,4 @@ function localAsk({ baseUrl, model, request = fetch }) {
   };
 }
 
-module.exports = { Researcher, resultLinks, pageText, localAsk };
+module.exports = { Researcher, resultLinks, pageText, localAsk, excerpt };
