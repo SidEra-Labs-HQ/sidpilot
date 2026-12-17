@@ -157,7 +157,7 @@ app.whenReady().then(async () => {
   const list = cases.filter(
     (c) =>
       (!only.length || only.includes(c.n)) &&
-      (offline ? c.offline : !c.offlineOnly),
+      (offline ? c.offline || c.offlineOnly : !c.offlineOnly),
   );
   for (const c of list) {
     log.length = 0;
