@@ -363,7 +363,7 @@ sky.on("ui", async (name, data) => {
       if ($("settings").hidden) $("gear").click();
       break;
     case "listen":
-      // Right Alt is held: start the microphone as if the button was pressed.
+      // Ctrl+Alt is held: start the microphone as if the button was pressed.
       if (!voice) await beginVoice(true);
       break;
     case "reconnect":

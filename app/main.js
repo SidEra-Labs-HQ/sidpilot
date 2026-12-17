@@ -1208,7 +1208,7 @@ function audioLevel(bytes) {
   for (const v of view) sum += v * v;
   return Math.min(1, Math.sqrt(sum / Math.max(1, view.length)) / 6000);
 }
-// Hold Right Alt to talk; letting go sends the sentence straight away.
+// Hold Ctrl+Alt to talk; letting go sends the sentence straight away.
 function pushToTalk(down, tap) {
   if (down) {
     if (!voice) ui("listen");
@@ -1664,6 +1664,14 @@ else
           openWindowsApp,
           windowsApps,
           onPushToTalk: pushToTalk,
+          // Local-only (or SIDPILOT_SPEECH=windows): Windows' own offline
+          // recognizer, kept loaded, so speech is ready on key release.
+          // SIDPILOT_SPEECH=whisper keeps the bar's Whisper voice instead.
+          onSpeech:
+            process.env.SIDPILOT_SPEECH !== "whisper" &&
+            (localModelsOnly || process.env.SIDPILOT_SPEECH === "windows")
+              ? (text) => runCommand(null, text)
+              : null,
           onOpen: show,
           onSettings: openSettingsWindow,
           // Typed into the island: hand the keyboard back to the window the

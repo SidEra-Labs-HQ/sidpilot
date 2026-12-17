@@ -169,6 +169,7 @@ function layout() {
   topEl.style.height = topH + "px";
   islandEl.style.width = (open ? 320 : talk ? 190 : 136) + "px";
   islandEl.style.height = topH + (open ? panel.scrollHeight || 0 : 0) + "px";
+  syncTuck();
   topEl.setAttribute("aria-expanded", String(open));
   topEl.setAttribute(
     "aria-label",
@@ -796,6 +797,54 @@ function showPanel(seconds) {
 // the island then opens with a text field, the time and the tabs. It closes
 // on Escape, on a second click, or when another window takes focus.
 let typing = false;
+
+// ----- auto-hide: when nothing is going on the notch slides up out of
+// sight. Touching the very top middle of the screen brings it down for a
+// few seconds; talking, typing, an open panel or an alert keep it down.
+let tucked = false;
+let tuckTimer = null;
+function inUse() {
+  return (
+    state !== "idle" ||
+    !panel.hidden ||
+    typing ||
+    pointerInside ||
+    islandEl.classList.contains("alert")
+  );
+}
+function setTucked(next) {
+  tucked = next;
+  islandEl.classList.toggle("tucked", next);
+}
+function syncTuck(delay = 2500) {
+  if (inUse()) {
+    clearTimeout(tuckTimer);
+    tuckTimer = null;
+    setTucked(false);
+    return;
+  }
+  if (tucked || tuckTimer) return;
+  tuckTimer = setTimeout(() => {
+    tuckTimer = null;
+    if (inUse()) syncTuck();
+    else setTucked(true);
+  }, delay);
+}
+function peek() {
+  clearTimeout(tuckTimer);
+  tuckTimer = null;
+  setTucked(false);
+  syncTuck(3000);
+}
+// The window lets clicks through but still hears the pointer move.
+document.addEventListener("mousemove", (e) => {
+  if (
+    tucked &&
+    e.clientY <= 4 &&
+    Math.abs(e.clientX - window.innerWidth / 2) <= 90
+  )
+    peek();
+});
 function openByClick() {
   view = view || "music";
   renderTabs();
@@ -811,6 +860,7 @@ function showMessage() {
   const alerting = !!alert && snap.message === alert.text;
   messageEl.textContent = snap.message || "";
   islandEl.classList.toggle("alert", alerting);
+  syncTuck();
   dismissEl.hidden = !alerting || alert.kind === "timer";
 }
 
@@ -842,12 +892,14 @@ settingsEl.addEventListener("click", () =>
 );
 islandEl.addEventListener("mouseenter", () => {
   pointerInside = true;
+  syncTuck();
   if (view) clearTimeout(hideTimer);
   window.island.action({ type: "pointer", inside: true });
 });
 islandEl.addEventListener("mouseleave", () => {
   pointerInside = false;
   window.island.action({ type: "pointer", inside: false });
+  syncTuck();
   if (view && !typing && !panel.hidden) {
     clearTimeout(hideTimer);
     hideTimer = setTimeout(() => {

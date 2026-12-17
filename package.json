@@ -67,6 +67,9 @@
       ]
     },
     "win": {
+      "asarUnpack": [
+        "app/windows-speech.ps1"
+      ],
       "signExts": [
         ".node",
         "dxcompiler.dll",

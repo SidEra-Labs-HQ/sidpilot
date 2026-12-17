@@ -43,7 +43,7 @@ Each request goes to the quickest layer that can handle it:
 - The island: the SidEra S at the top centre, which becomes a breathing sphere of points while listening or
   working (a canvas port of SidEra's island renderer). Widgets for lists, timers, reminders, music and
   research render inside it.
-- Hold Right Alt to talk; letting go sends the sentence at once.
+- Hold Ctrl+Alt to talk; letting go sends the sentence at once.
 - Quick assistant: rules (about 1 ms) → small local model (Qwen3.5-2B, about 1–2 s, can only choose a fixed
   command) → the vision agent for anything about the screen.
 - `scripts/eval-daily.js` grades 50 everyday requests. Rules alone: B 80 (40/50). Rules plus the small model:

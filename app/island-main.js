@@ -1,5 +1,5 @@
 // Main-process side of the island and the fast assistant: the island
-// window, push-to-talk on Right Alt, and the assistant with its widgets.
+// window, push-to-talk on Ctrl+Alt, and the assistant with its widgets.
 // main.js calls start() once and hands over a few hooks.
 const path = require("node:path");
 const { spawn } = require("node:child_process");
@@ -12,7 +12,10 @@ const { Assistant } = require("./assistant");
 const { Researcher, localAsk } = require("./assistant/research");
 const { nowPlaying } = require("./assistant/now-playing");
 
-const RIGHT_ALT = 0xa5;
+// Hold Ctrl and Alt together to talk (virtual-key codes for either side).
+const CTRL = 0x11;
+const ALT = 0x12;
+const windowsSpeech = require("./windows-speech");
 const width = 340;
 const height = 360;
 
@@ -44,6 +47,8 @@ function start({
   openWindowsApp,
   windowsApps = [],
   onPushToTalk,
+  // Words heard with the built-in Windows recognizer (see windows-speech.js).
+  onSpeech = null,
   onOpen = () => {},
   onAsk = () => {},
   onSettings = () => {},
@@ -241,22 +246,49 @@ function start({
   }
   pollMusic();
 
-  // ----- push-to-talk: hold Right Alt
+  // ----- push-to-talk: hold Ctrl+Alt
+  // With onSpeech, Windows' own recognizer stays loaded and only the
+  // microphone opens on key down, so the words are ready on key up.
+  const speech =
+    onSpeech &&
+    windowsSpeech.start({
+      apps: catalog.appNames(),
+      onPartial: () => send({ level: 0.7 }),
+    });
   let held = false;
   let since = 0;
   const poll =
     driver.keyHeld &&
     setInterval(() => {
-      const down = driver.keyHeld(RIGHT_ALT);
+      const down = driver.keyHeld(CTRL) && driver.keyHeld(ALT);
       if (down && !held) {
         held = true;
         since = Date.now();
         send({ state: "listening" });
-        onPushToTalk(true);
+        if (speech?.available()) speech.listen();
+        else onPushToTalk?.(true);
       } else if (!down && held) {
         held = false;
-        // A tap shorter than a quarter second is a normal key press.
-        onPushToTalk(false, Date.now() - since < 250);
+        // A tap shorter than a quarter second is a normal shortcut.
+        const tap = Date.now() - since < 250;
+        if (speech?.available()) {
+          if (tap) {
+            speech.cancel();
+            send({ state: "idle" });
+            return;
+          }
+          send({ state: "thinking" });
+          speech.stop().then((text) => {
+            if (disposed) return;
+            if (!text) {
+              widgets.say("Didn't catch that");
+              send({ state: "idle" });
+              return;
+            }
+            widgets.say("“" + text + "”");
+            onSpeech(text);
+          });
+        } else onPushToTalk?.(false, tap);
       }
     }, 30);
 
@@ -316,6 +348,7 @@ function start({
     dispose() {
       disposed = true;
       clearInterval(poll);
+      speech?.dispose();
       clearTimeout(musicTimer);
       clearTimeout(alertTimer);
       widgets.dispose();
@@ -324,4 +357,4 @@ function start({
   };
 }
 
-module.exports = { start, RIGHT_ALT };
+module.exports = { start, CTRL, ALT };

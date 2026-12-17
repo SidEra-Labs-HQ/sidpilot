@@ -234,6 +234,7 @@ function loadIsland({ reduced = false } = {}) {
     document: doc,
     window: {
       devicePixelRatio: 1,
+      innerWidth: 340,
       matchMedia: (q) => ({
         matches: reduced && /reduced-motion/.test(q),
         addEventListener() {},
@@ -478,4 +479,35 @@ test("talking grows the notch to fit the sphere", () => {
   assert.equal(island.ids.island.style.width, "190px");
   island.update({ state: "idle" });
   assert.equal(island.ids.island.style.width, "136px");
+});
+
+test("an idle notch slides up, and a touch at the top middle brings it back", () => {
+  const island = loadIsland();
+  const tucked = () => island.ids.island.classList.contains("tucked");
+  assert.equal(tucked(), false);
+  island.advance(2600);
+  assert.equal(tucked(), true);
+  // Elsewhere along the top edge does nothing.
+  island.doc.fire("mousemove", { clientX: 20, clientY: 0 });
+  assert.equal(tucked(), true);
+  island.doc.fire("mousemove", { clientX: 170, clientY: 1 });
+  assert.equal(tucked(), false);
+  island.advance(3100);
+  assert.equal(tucked(), true);
+  // In use: talking keeps it down until it has been idle a while.
+  island.update({ state: "listening" });
+  assert.equal(tucked(), false);
+  island.advance(10000);
+  assert.equal(tucked(), false);
+  island.update({ state: "idle" });
+  island.advance(2600);
+  assert.equal(tucked(), true);
+  // The pointer over the notch keeps it down too.
+  island.doc.fire("mousemove", { clientX: 170, clientY: 0 });
+  island.ids.island.fire("mouseenter");
+  island.advance(10000);
+  assert.equal(tucked(), false);
+  island.ids.island.fire("mouseleave");
+  island.advance(2600);
+  assert.equal(tucked(), true);
 });

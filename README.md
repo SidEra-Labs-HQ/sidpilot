@@ -110,7 +110,9 @@ Say or type "Hey SidPilot" or "Sid Pilot" before a command if you like; it's ign
 
 ## The island
 
-On Windows SidPilot lives in a small black notch with the SidEra **S** at the top centre of the screen; the old input bar is gone. **Press Ctrl+Space or click the S** to open it: a text field (type a request and press Enter), the time, and music, timers, lists and reminders, all inside the notch. Escape, a second click or clicking elsewhere closes it. The ⚙ button in the notch, or **Settings…** in the tray menu, opens settings; **Stop** is in the tray menu. **Hold Right Alt and talk**; let go when you're done. While you talk, the notch grows and the S opens into a breathing sphere.
+On Windows SidPilot lives in a small black notch with the SidEra **S** at the top centre of the screen; the old input bar is gone. **Press Ctrl+Space or click the S** to open it: a text field (type a request and press Enter), the time, and music, timers, lists and reminders, all inside the notch. Escape, a second click or clicking elsewhere closes it. The ⚙ button in the notch, or **Settings…** in the tray menu, opens settings; **Stop** is in the tray menu. **Hold Ctrl+Alt and talk**; let go when you're done. While you talk, the notch grows and the S opens into a breathing sphere. When nothing is going on, the notch slides up out of sight; touch the very top middle of the screen with the mouse and it comes down for a few seconds.
+
+In local-only mode (or with `SIDPILOT_SPEECH=windows`) speech uses the recognizer built into Windows, with no Whisper and no download. SidPilot keeps it loaded, opens the microphone only while Ctrl+Alt is held, and has the words about 50 ms after you let go. It knows everyday commands and your installed app names; names it doesn't know (like YouTube channels) can come out wrong. Set `SIDPILOT_SPEECH=whisper` to keep using Whisper.
 
 Everyday requests are answered in the island itself, in about a millisecond and without opening another app:
 

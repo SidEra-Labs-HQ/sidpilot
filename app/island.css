@@ -31,7 +31,12 @@ body {
   transition:
     width 0.42s cubic-bezier(0.2, 0.9, 0.25, 1.08),
     height 0.42s cubic-bezier(0.2, 0.9, 0.25, 1.08),
-    border-radius 0.42s cubic-bezier(0.2, 0.9, 0.25, 1.08);
+    border-radius 0.42s cubic-bezier(0.2, 0.9, 0.25, 1.08),
+    transform 0.35s cubic-bezier(0.2, 0.9, 0.25, 1);
+}
+/* Auto-hidden: slid up out of sight, shadow and all. */
+#island.tucked {
+  transform: translateY(calc(-100% - 24px));
 }
 #island.talk {
   border-radius: 0 0 30px 30px;
