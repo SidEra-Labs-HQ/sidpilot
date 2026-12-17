@@ -27,13 +27,19 @@ test("settings come from the environment first, then small-model.json", () => {
     server,
     file,
     port: 8092,
+    context: 4096,
   });
   const saved = settings({
     env: {},
     userData: "/u",
     read: () => JSON.stringify({ server: "a", file: "b", port: 9000 }),
   });
-  assert.deepEqual(saved, { server: "a", file: "b", port: 9000 });
+  assert.deepEqual(saved, {
+    server: "a",
+    file: "b",
+    port: 9000,
+    context: 4096,
+  });
 });
 
 test("only an existing llama-server and .gguf file are accepted", () => {
@@ -126,4 +132,47 @@ test("a server that never answers gives up and is stopped on quit", async () => 
   assert.equal(await model.ready, false);
   model.stop();
   assert.equal(child.killed, true);
+});
+
+test("the vision model starts with its image encoder on its own port", async () => {
+  const mmproj = path.resolve("/models/mmproj.gguf");
+  const visionEnv = {
+    SIDPILOT_LLAMA_SERVER: server,
+    SIDPILOT_VISION_GGUF: file,
+    SIDPILOT_VISION_MMPROJ: mmproj,
+  };
+  const wanted = settings({ env: visionEnv, read: noFile, role: "vision" });
+  assert.equal(wanted.port, 8093);
+  // Without its encoder a vision model is not started.
+  assert.equal(
+    check({ ...wanted, mmproj: undefined, file }, () => true).mmproj,
+    undefined,
+  );
+  assert.equal(
+    check({ ...wanted, mmproj: "x.gguf" }, () => true),
+    null,
+  );
+  const ok = check(wanted, () => true);
+  const a = args(ok, 8);
+  assert.equal(a[a.indexOf("--mmproj") + 1], mmproj);
+  assert.equal(a[a.indexOf("-c") + 1], "8192");
+  let up = false;
+  const calls = [];
+  const model = start({
+    env: visionEnv,
+    role: "vision",
+    request: async (url) => ({ ok: up && url.includes(":8093/") }),
+    run: (exe, list) => {
+      calls.push(list);
+      setImmediate(() => (up = true));
+      return fakeChild();
+    },
+    exists: () => true,
+    read: noFile,
+    wait: () => new Promise((r) => setImmediate(r)),
+  });
+  assert.equal(model.baseUrl, "http://127.0.0.1:8093/v1");
+  assert.equal(await model.ready, true);
+  assert.ok(calls[0].includes("--mmproj"));
+  model.stop();
 });

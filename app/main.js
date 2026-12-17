@@ -104,8 +104,15 @@ const { language, translate } = require("./i18n");
 let locale = "en";
 const tr = (text, values) => translate(locale, text, values);
 let visibility;
+// Local-only mode: every request stays on this computer. The saved
+// connection (and any cloud key) is ignored; screen requests go to the
+// local vision model that SidPilot starts on 127.0.0.1.
+const localModelsOnly = process.env.SIDPILOT_LOCAL_ONLY === "1";
+const localVisionModel = process.env.SIDPILOT_VISION_MODEL || "qwen3.5-4b";
 const provider = () =>
-  config.provider || availableKey(config, providerEnv) || "chatgpt";
+  localModelsOnly
+    ? "custom"
+    : config.provider || availableKey(config, providerEnv) || "chatgpt";
 let auth;
 async function account(login) {
   auth?.close("Sign-in cancelled.");
@@ -188,6 +195,7 @@ let config = {},
 // The island and fast assistant (Windows): lists, timers, music, apps.
 let island = null;
 let smallServer = null;
+let visionServer = null;
 // With the island, the bar is a hidden worker shown only for settings.
 let settingsOpen = false;
 const ui = (name, data) =>
@@ -207,7 +215,8 @@ const shared = () => {
   if (!display) throw Error("Can't verify the display selected in GNOME.");
   return display;
 };
-const apiKey = () => readKey(provider(), config, safeStorage, providerEnv);
+const apiKey = () =>
+  localModelsOnly ? "" : readKey(provider(), config, safeStorage, providerEnv);
 const guard = new Guard({
   access: platformAccess(),
   bounds: () => {
@@ -975,6 +984,7 @@ async function execute(steps, localOnly, resolveStep) {
   return result;
 }
 function configured() {
+  if (localModelsOnly) return true;
   return Boolean(config.provider || availableKey(config, providerEnv));
 }
 function connect() {
@@ -1029,8 +1039,16 @@ function connect() {
     prepare,
     tr,
     provider: mode,
-    model: modelSettings(config, providerEnv)[mode],
-    ...(mode === "custom" ? { baseUrl: config.customBaseUrl } : {}),
+    model: localModelsOnly
+      ? localVisionModel
+      : modelSettings(config, providerEnv)[mode],
+    ...(mode === "custom"
+      ? {
+          baseUrl: localModelsOnly
+            ? visionServer?.baseUrl || "http://127.0.0.1:8093/v1"
+            : config.customBaseUrl,
+        }
+      : {}),
     speed: config.speed,
     selected: (model) => ui("model", model),
     audioEnabled: !!config.routerAudio,
@@ -1523,6 +1541,8 @@ function cleanup() {
   island = null;
   smallServer?.stop();
   smallServer = null;
+  visionServer?.stop();
+  visionServer = null;
   numbers.clear();
   guard.reset();
   epoch++;
@@ -1661,6 +1681,13 @@ else
         console.error("Island:", e.message);
       }
     if (island) keepHidden(bar, () => settingsOpen);
+    // Local-only: start the screen model now so the first request is warm.
+    if (localModelsOnly)
+      visionServer = smallModel.start({
+        userData: app.getPath("userData"),
+        role: "vision",
+        timeoutMs: 180000,
+      });
     if (process.platform === "win32")
       stopActiveWatch = watchActiveWindow(bar, () => {
         previous = driver.active();

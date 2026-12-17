@@ -133,6 +133,18 @@ setx SIDPILOT_SMALL_GGUF "C:\path\to\Qwen3.5-2B-Q4_K_M.gguf"
 
 Or put `{ "server": "…", "file": "…" }` in `small-model.json` in SidPilot's user data folder. Without either, the rules still answer the usual wording.
 
+### Local only
+
+Set `SIDPILOT_LOCAL_ONLY=1` and SidPilot never uses a cloud model or key, whatever connection is saved. Screen requests go to a local vision model that SidPilot starts on `127.0.0.1:8093` and stops on quit:
+
+```powershell
+setx SIDPILOT_VISION_GGUF "C:\path\to\Qwen3.5-4B-Q4_K_M.gguf"
+setx SIDPILOT_VISION_MMPROJ "C:\path\to\mmproj-F16.gguf"
+setx SIDPILOT_LOCAL_ONLY 1
+```
+
+On a 4-core laptop CPU with no usable GPU (i7-6820HQ), quick requests take about 0.2 ms with the rules and about 1 s with Qwen3.5-2B. A screen step with Qwen3.5-4B takes about 30 s on a fresh 768-pixel screenshot (`SIDPILOT_LOCAL_IMAGE_SIDE=768`) and about 50 s at the default 1024. Both found the right control on test screens. Voice in this mode needs a local Whisper server (see [docs/local.md](docs/local.md)).
+
 Grade it on 50 everyday requests with `node scripts/eval-daily.js --small` (add `--research` for one live research task).
 
 ## What SidEra Labs changed
