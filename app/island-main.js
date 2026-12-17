@@ -16,6 +16,11 @@ const { nowPlaying } = require("./assistant/now-playing");
 const CTRL = 0x11;
 const ALT = 0x12;
 const windowsSpeech = require("./windows-speech");
+// SIDPILOT_DEBUG=1 prints what push-to-talk heard and did to stderr.
+const debug =
+  process.env.SIDPILOT_DEBUG === "1"
+    ? (...a) => console.error("[speech]", ...a)
+    : () => {};
 const width = 340;
 const height = 360;
 
@@ -256,7 +261,13 @@ function start({
       model: windowsSpeech.parakeet(),
       onPartial: () => send({ level: 0.7 }),
       onLevel: (level) => send({ level }),
+      onError: (e) => {
+        debug("error:", e);
+        speechError = e;
+      },
     });
+  let speechError = "";
+  speech?.ready.then((up) => debug(up ? "ready" : "not ready"));
   let held = false;
   let since = 0;
   const poll =
@@ -267,6 +278,8 @@ function start({
         held = true;
         since = Date.now();
         send({ state: "listening" });
+        speechError = "";
+        debug(speech?.available() ? "listening" : "no helper: bar voice");
         if (speech?.available()) speech.listen();
         else onPushToTalk?.(true);
       } else if (!down && held) {
@@ -282,8 +295,12 @@ function start({
           send({ state: "thinking" });
           speech.stop().then((text) => {
             if (disposed) return;
+            debug("heard:", JSON.stringify(text), speechError || "");
             if (!text) {
-              widgets.say("Didn't catch that");
+              // A microphone or model error says what went wrong.
+              widgets.say(
+                speechError ? "Mic: " + speechError : "Didn't catch that",
+              );
               send({ state: "idle" });
               return;
             }

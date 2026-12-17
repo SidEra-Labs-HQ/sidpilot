@@ -123,7 +123,7 @@ setx SIDPILOT_SPEECH_PYTHON "C:\path\to\speech-env\Scripts\python.exe"
 setx SIDPILOT_SPEECH_MODEL "C:\path\to\sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8"
 ```
 
-The model is `sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8.tar.bz2` (460 MB) from the sherpa-onnx `asr-models` release. On a 4-core i7-6820HQ it loads once in about 6 s when SidPilot starts and turns a spoken command into text in about 0.45 s; it got 9 of 10 test commands exactly right, against about 2 of 10 for the Windows recognizer.
+The model is `sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8.tar.bz2` (460 MB) from the sherpa-onnx `asr-models` release. On a 4-core i7-6820HQ it loads once in about 6 s when SidPilot starts and turns a spoken command into text in about 0.45 s; it got 9 of 10 test commands exactly right, against about 2 of 10 for the Windows recognizer. If the microphone fails, the island says why ("Mic: …"). Set `SIDPILOT_DEBUG=1` to print what push-to-talk heard and how each command was handled to SidPilot's console; nothing is written to disk.
 
 Everyday requests are answered in the island itself, in about a millisecond and without opening another app:
 

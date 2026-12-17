@@ -59,6 +59,7 @@ function start({
   run = spawn,
   onPartial = () => {},
   onLevel = () => {},
+  onError = () => {},
   platform = process.platform,
   model = null, // { python, model } from parakeet()
 } = {}) {
@@ -109,6 +110,7 @@ function start({
       else if (typeof m.level === "number") onLevel(m.level);
       else if (typeof m.text === "string") finish(tidy(m.text));
       else if (typeof m.error === "string") {
+        onError(m.error.slice(0, 200));
         finish("");
         // A helper that failed to load never becomes ready.
         if (/^Speech model/.test(m.error)) readyDone(false);

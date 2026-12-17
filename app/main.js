@@ -579,6 +579,7 @@ function listeningTip() {
     : tr("SidPilot · Listening");
 }
 function finish(message) {
+  debugLog("result:", JSON.stringify(message));
   if (guard.unverifiedClick)
     message = tr(
       "No visible change near the click. Check the result before continuing.",
@@ -1414,8 +1415,14 @@ async function waitInputRelease(token) {
   });
 }
 ipcMain.on("command", (event, input) => runCommand(event, input));
+// SIDPILOT_DEBUG=1 prints each command's route and result to stderr.
+const debugLog =
+  process.env.SIDPILOT_DEBUG === "1"
+    ? (...a) => console.error("[command]", ...a)
+    : () => {};
 async function runCommand(event, input) {
   if (typeof input !== "string" || !input.trim()) return;
+  debugLog("input:", JSON.stringify(input));
   if (waylandOnly) return waylandCommand(event, input);
   const command = numberCommand(input, numbers.active, config.language);
   if (command === undefined) numbers.clear();
@@ -1431,7 +1438,10 @@ async function runCommand(event, input) {
     const token = epoch;
     busy = true;
     ui("busy", true);
-    const message = await island.handle(input).catch(() => null);
+    const message = await island
+      .handle(input)
+      .catch((e) => (debugLog("assistant failed:", e.message), null));
+    debugLog("assistant:", JSON.stringify(message));
     if (token !== epoch) return;
     if (message) return finish(message);
     busy = false;
@@ -1471,6 +1481,7 @@ async function runCommand(event, input) {
     } else if (step) {
       if (!["label", "open", "record"].includes(step.action)) await delay(35);
       if (token !== epoch) return;
+      debugLog("local step:", JSON.stringify(step));
       const result =
         step.action === "numbers"
           ? await navigate(step.command)
@@ -1503,6 +1514,7 @@ async function runCommand(event, input) {
       });
     }
   } catch (e) {
+    debugLog("failed:", e.message);
     if (token === epoch) stop(e.message);
   }
 }

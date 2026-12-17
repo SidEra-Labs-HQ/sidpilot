@@ -146,3 +146,20 @@ test("Parakeet runs only from an absolute Python and a real model folder", () =>
   assert.doesNotMatch(src, /\b(?:subprocess|os\.system|eval|exec)\(/);
   assert.doesNotMatch(src, /urllib|requests|socket|http/);
 });
+
+test("a helper error is reported and ends the wait with no words", async () => {
+  const child = fakeHelper();
+  const errors = [];
+  const s = start({
+    run: () => child,
+    platform: "win32",
+    onError: (e) => errors.push(e),
+  });
+  const words = s.stop();
+  child.stdout.emit(
+    "data",
+    JSON.stringify({ error: "Error opening InputStream" }) + "\n",
+  );
+  assert.equal(await words, "");
+  assert.deepEqual(errors, ["Error opening InputStream"]);
+});
