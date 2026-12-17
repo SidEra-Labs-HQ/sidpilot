@@ -110,7 +110,7 @@ Say or type "Hey SidPilot" or "Sid Pilot" before a command if you like; it's ign
 
 ## The island
 
-On Windows a small black notch with the SidEra **S** hangs from the top centre of the screen. **Click it** to open it: the time, music, timers, lists and reminders, all inside the notch. It closes when the pointer leaves. **Hold Right Alt and talk**; let go when you're done. While you talk, the notch grows and the S opens into a breathing sphere.
+On Windows SidPilot lives in a small black notch with the SidEra **S** at the top centre of the screen; the old input bar is gone. **Press Ctrl+Space or click the S** to open it: a text field (type a request and press Enter), the time, and music, timers, lists and reminders, all inside the notch. Escape, a second click or clicking elsewhere closes it. The ⚙ button in the notch, or **Settings…** in the tray menu, opens settings; **Stop** is in the tray menu. **Hold Right Alt and talk**; let go when you're done. While you talk, the notch grows and the S opens into a breathing sphere.
 
 Everyday requests are answered in the island itself, in about a millisecond and without opening another app:
 

@@ -89,6 +89,9 @@ test("island page keeps a strict policy and a narrow bridge", () => {
   assert.match(main, /setContentProtection\(true\)/);
   // Only a literal `true` from the page can make the island catch clicks.
   assert.match(main, /passThrough\(data\.inside !== true\)/);
+  // Typed text counts only from the island's own focused field, once.
+  assert.match(main, /if \(!typing \|\| !win\.isFocused\(\) \|\| !text/);
+  assert.match(main, /closeInput\(\);\n\s*onAsk\(text\);/);
   const script = fs.readFileSync(
     path.join(__dirname, "../app/island.js"),
     "utf8",
@@ -133,6 +136,7 @@ function fakeElement(tag = "div") {
     },
     addEventListener: (type, fn) => (listeners[type] ||= []).push(fn),
     removeEventListener() {},
+    focus() {},
     fire: (type, data = {}) => (listeners[type] || []).forEach((f) => f(data)),
     setAttribute: (k, v) => (e.attrs[k] = v),
     append: (...c) => e.children.push(...c),
@@ -175,6 +179,9 @@ function loadIsland({ reduced = false } = {}) {
     island: fakeElement("div"),
     top: fakeElement("button"),
     tabs: fakeElement("nav"),
+    ask: fakeElement("form"),
+    askInput: fakeElement("input"),
+    settings: fakeElement("button"),
     orb: fakeElement("canvas"),
     panel: fakeElement("section"),
     message: fakeElement("p"),
@@ -416,32 +423,52 @@ test("the sphere draws, then a reduced-motion sphere stops moving", () => {
   }
 });
 
-test("a click opens the notch into tabs, and it closes after the pointer leaves", () => {
+test("a click asks for the keyboard, then opens a text field and tabs", () => {
   const island = loadIsland();
-  const { panel, top, tabs, widget } = island.ids;
+  const { panel, top, tabs, widget, ask, askInput, settings } = island.ids;
   const shape = island.ids.island;
   assert.equal(shape.style.width, "136px", "compact: just the S");
   top.fire("click");
+  // The main process decides; nothing opens until it hands over the keyboard.
+  assert.deepEqual(island.sent.at(-1), { type: "open" });
+  assert.equal(panel.hidden, true);
+  island.update({ input: true });
   assert.equal(panel.hidden, false);
+  assert.equal(ask.hidden, false);
   assert.equal(tabs.hidden, false);
-  assert.equal(shape.classList.contains("open"), true);
   assert.equal(shape.style.width, "320px");
   assert.match(widget.text(), /Nothing playing/);
-  const timersTab = tabs.find((e) => e.text?.() === " Timers");
-  timersTab.fire("click");
+  tabs.find((e) => e.text?.() === " Timers").fire("click");
   assert.match(widget.text(), /No timers/);
-  // Leaving closes it a moment later, and clicks pass through again.
-  shape.fire("mouseenter");
+  // Typing stays open while the pointer is elsewhere.
   shape.fire("mouseleave");
-  island.advance(1300);
+  island.advance(5000);
+  assert.equal(panel.hidden, false);
+  // Enter sends the text; blank text sends nothing.
+  askInput.value = "  ";
+  ask.fire("submit", { preventDefault() {} });
+  assert.deepEqual(island.sent.at(-1), { type: "pointer", inside: false });
+  askInput.value = "open notepad";
+  ask.fire("submit", { preventDefault() {} });
+  assert.deepEqual(island.sent.at(-1), { type: "ask", text: "open notepad" });
+  assert.equal(askInput.value, "");
+  settings.fire("click");
+  assert.deepEqual(island.sent.at(-1), { type: "settings" });
+  askInput.fire("keydown", { key: "Escape" });
+  assert.deepEqual(island.sent.at(-1), { type: "close" });
+  // The main process takes the keyboard back: the field and tabs close.
+  island.update({ input: false });
+  assert.equal(ask.hidden, true);
   assert.equal(panel.hidden, true);
   assert.equal(shape.style.width, "136px");
-  assert.deepEqual(island.sent.at(-1), { type: "pointer", inside: false });
   // Something the assistant did replaces the tabs.
-  top.fire("click");
+  island.update({ input: true });
   island.update({ widgets: snapshot({ focus: "reminders" }) });
   assert.equal(tabs.hidden, true);
   assert.match(widget.text(), /No reminders/);
+  // A second click on the S closes it.
+  top.fire("click");
+  assert.deepEqual(island.sent.at(-1), { type: "close" });
 });
 
 test("talking grows the notch to fit the sphere", () => {

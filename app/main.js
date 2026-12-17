@@ -45,6 +45,7 @@ const { LocalCommands, folders, programs, validate } = require("./commands");
 const { windowsApps, openWindowsApp } = require("./windows-apps");
 const islandMain = require("./island-main");
 const smallModel = require("./small-model");
+const { keepHidden } = require("./bar-guard");
 const Live = require("./realtime");
 const { Gemini } = require("./gemini");
 const LocalVision = require("./local-vision");
@@ -187,9 +188,17 @@ let config = {},
 // The island and fast assistant (Windows): lists, timers, music, apps.
 let island = null;
 let smallServer = null;
+// With the island, the bar is a hidden worker shown only for settings.
+let settingsOpen = false;
 const ui = (name, data) =>
   bar && !bar.isDestroyed() && bar.webContents.send("ui", name, data);
-const status = (text) => ui("status", text);
+const status = (text) => {
+  ui("status", text);
+  island?.say(text);
+};
+// SidPilot's own windows have the keyboard: the person took over.
+const appFocused = () =>
+  (!!bar && !bar.isDestroyed() && bar.isFocused()) || !!island?.hasFocus();
 const primary = () => screen.getPrimaryDisplay();
 // On GNOME the person picks which display to share.
 const shared = () => {
@@ -237,7 +246,7 @@ const guard = new Guard({
         signal: proposal.signal,
         interrupted: () =>
           bar.isDestroyed() ||
-          bar.isFocused() ||
+          appFocused() ||
           !window ||
           driver.active() !== window ||
           movedDuringAction(
@@ -431,6 +440,12 @@ function position(height) {
 }
 async function show() {
   if (!bar || bar.isDestroyed()) return;
+  if (island) {
+    // The island takes typed requests; remember where the person was.
+    if (!island.hasFocus()) previous = driver.active?.();
+    island.openInput();
+    return;
+  }
   if (visibility) visibility.parked = false;
   if (!bar.isFocused()) {
     if (waylandOnly) {
@@ -606,7 +621,7 @@ function arm() {
       }
       if (id !== monitor) return;
       if (bar.isDestroyed()) return disarm();
-      if (moved(current) || driver.typing() || bar.isFocused()) {
+      if (moved(current) || driver.typing() || appFocused()) {
         live?.interrupt();
         finish(tr("Paused · You took control"));
       }
@@ -741,7 +756,7 @@ async function execute(steps, localOnly, resolveStep) {
     if (token !== epoch) throw Error("Cancelled");
     if (
       movedDuringAction(mode, last, current) ||
-      bar.isFocused() ||
+      appFocused() ||
       driver.typing()
     )
       throw Error("Paused · You took control");
@@ -1132,6 +1147,13 @@ ipcMain.on("resize", (event, height, settings) => {
     return;
   showingSettings = settings;
   position(height);
+  if (island && settings !== settingsOpen) {
+    settingsOpen = settings;
+    if (settings) {
+      bar.show();
+      bar.focus();
+    } else bar.hide();
+  }
 });
 ipcMain.on("stop", (event, reason) => {
   if (event.sender === bar?.webContents && reason === "microphone")
@@ -1363,7 +1385,7 @@ async function waitInputRelease(token) {
     interrupted: () =>
       token !== epoch ||
       bar?.isDestroyed() ||
-      bar?.isFocused() ||
+      appFocused() ||
       !window ||
       driver.active?.() !== window ||
       movedDuringAction(
@@ -1373,8 +1395,9 @@ async function waitInputRelease(token) {
       ),
   });
 }
-ipcMain.on("command", async (event, input) => {
-  if (!input.trim()) return;
+ipcMain.on("command", (event, input) => runCommand(event, input));
+async function runCommand(event, input) {
+  if (typeof input !== "string" || !input.trim()) return;
   if (waylandOnly) return waylandCommand(event, input);
   const command = numberCommand(input, numbers.active, config.language);
   if (command === undefined) numbers.clear();
@@ -1464,7 +1487,13 @@ ipcMain.on("command", async (event, input) => {
   } catch (e) {
     if (token === epoch) stop(e.message);
   }
-});
+}
+// Settings live in the bar's page: open them there. The bar window shows
+// for as long as they are open (see the "resize" handler).
+function openSettingsWindow() {
+  if (!bar || bar.isDestroyed()) return;
+  ui("setup", "");
+}
 function windowFor(file, options) {
   const win = new BrowserWindow({
     frame: false,
@@ -1615,6 +1644,14 @@ else
           openWindowsApp,
           windowsApps,
           onPushToTalk: pushToTalk,
+          onOpen: show,
+          onSettings: openSettingsWindow,
+          // Typed into the island: hand the keyboard back to the window the
+          // person was in, then run it like a bar command.
+          onAsk: (text) => {
+            if (previous) driver.focus?.(previous);
+            runCommand(null, text);
+          },
           smallModel: smallServer
             ? { baseUrl: smallServer.baseUrl, ready: smallServer.ready }
             : {},
@@ -1623,12 +1660,16 @@ else
         // The island is optional; the bar keeps working without it.
         console.error("Island:", e.message);
       }
+    if (island) keepHidden(bar, () => settingsOpen);
     if (process.platform === "win32")
       stopActiveWatch = watchActiveWindow(bar, () => {
         previous = driver.active();
       });
     const toggle = () => {
-      if (bar.isFocused()) {
+      if (island) {
+        if (island.typing()) island.closeInput();
+        else show();
+      } else if (bar.isFocused()) {
         stop();
         bar.hide();
       } else show();
@@ -1653,6 +1694,11 @@ else
       Menu.buildFromTemplate([
         { label: tr("Show SidPilot"), click: show },
         { label: tr("Stop"), click: () => stop() },
+        {
+          label: tr("Settings…"),
+          visible: !!island,
+          click: openSettingsWindow,
+        },
         {
           label: tr("Check for Updates…"),
           visible: !waylandOnly,
@@ -1691,7 +1737,8 @@ else
     // A login launch waits in the tray; the shortcut and tray menu still work.
     bar.once("ready-to-show", () => {
       barReady = true;
-      if (!startedAtLogin) visibility.showOnReady(show, voice);
+      // With the island there is no bar to show; the S is already up.
+      if (!startedAtLogin && !island) visibility.showOnReady(show, voice);
     });
     bar.on("closed", () => {
       cleanup();

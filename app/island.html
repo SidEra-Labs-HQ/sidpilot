@@ -15,6 +15,25 @@
         <canvas id="orb" width="140" height="100" aria-hidden="true"></canvas>
       </button>
       <section id="panel" hidden aria-live="polite">
+        <form id="ask" hidden>
+          <input
+            id="askInput"
+            type="text"
+            maxlength="2000"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="Ask SidPilot…"
+            aria-label="Ask SidPilot"
+          />
+          <button
+            id="settings"
+            type="button"
+            aria-label="Settings"
+            title="Settings"
+          >
+            ⚙
+          </button>
+        </form>
         <div id="head">
           <p id="message"></p>
           <button id="dismiss" class="x" hidden aria-label="Dismiss">×</button>

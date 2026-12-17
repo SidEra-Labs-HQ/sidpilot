@@ -25,6 +25,9 @@ const panel = document.getElementById("panel");
 const messageEl = document.getElementById("message");
 const dismissEl = document.getElementById("dismiss");
 const tabsEl = document.getElementById("tabs");
+const askEl = document.getElementById("ask");
+const askInput = document.getElementById("askInput");
+const settingsEl = document.getElementById("settings");
 const widgetEl = document.getElementById("widget");
 
 const LOOK = {
@@ -789,8 +792,10 @@ function showPanel(seconds) {
     }, seconds * 1000);
 }
 
-// A click on the S opens the island on its own (time and tabs) and closes
-// it again; it closes by itself a moment after the pointer leaves.
+// A click on the S (or Ctrl+Space) asks the main process for the keyboard;
+// the island then opens with a text field, the time and the tabs. It closes
+// on Escape, on a second click, or when another window takes focus.
+let typing = false;
 function openByClick() {
   view = view || "music";
   renderTabs();
@@ -817,9 +822,24 @@ function ring() {
 }
 
 topEl.addEventListener("click", () => {
-  if (panel.hidden || !view) openByClick();
-  else hidePanel();
+  if (typing || (!panel.hidden && view)) {
+    hidePanel();
+    window.island.action({ type: "close" });
+  } else window.island.action({ type: "open" });
 });
+askEl.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const text = askInput.value.trim();
+  if (!text) return;
+  askInput.value = "";
+  window.island.action({ type: "ask", text });
+});
+askInput.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") window.island.action({ type: "close" });
+});
+settingsEl.addEventListener("click", () =>
+  window.island.action({ type: "settings" }),
+);
 islandEl.addEventListener("mouseenter", () => {
   pointerInside = true;
   if (view) clearTimeout(hideTimer);
@@ -828,7 +848,7 @@ islandEl.addEventListener("mouseenter", () => {
 islandEl.addEventListener("mouseleave", () => {
   pointerInside = false;
   window.island.action({ type: "pointer", inside: false });
-  if (view && !panel.hidden) {
+  if (view && !typing && !panel.hidden) {
     clearTimeout(hideTimer);
     hideTimer = setTimeout(() => {
       if (!pointerInside) hidePanel();
@@ -858,6 +878,19 @@ function syncTicker() {
 
 window.island.on((data) => {
   if (data.state) setState(data.state);
+  if (data.input === true) {
+    typing = true;
+    askEl.hidden = false;
+    openByClick();
+    askInput.focus();
+  } else if (data.input === false && typing) {
+    typing = false;
+    askEl.hidden = true;
+    // Opened only to type: close with the field. Something the assistant
+    // is showing stays until its own timer ends.
+    if (view) hidePanel();
+    else layout();
+  }
   if (typeof data.level === "number" && !reduced) {
     s.level.target = Math.min(1, Math.max(0, data.level));
     wake();

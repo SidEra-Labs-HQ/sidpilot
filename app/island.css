@@ -292,3 +292,36 @@ li.done .tick {
 .timer.done .left {
   color: #36d399;
 }
+/* The text field, open while the island has the keyboard. */
+#ask {
+  display: flex;
+  gap: 6px;
+  margin-top: 2px;
+}
+#ask[hidden] {
+  display: none;
+}
+#askInput {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  color: inherit;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+  padding: 7px 12px;
+  outline: none;
+}
+#askInput:focus {
+  border-color: rgba(47, 123, 255, 0.7);
+}
+#askInput::placeholder {
+  color: rgba(238, 243, 255, 0.45);
+}
+#settings {
+  width: 32px;
+  flex: none;
+  padding: 0;
+  border-radius: 12px;
+  font-size: 15px;
+}

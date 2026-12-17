@@ -43,6 +43,9 @@ function start({
   openWindowsApp,
   windowsApps = [],
   onPushToTalk,
+  onOpen = () => {},
+  onAsk = () => {},
+  onSettings = () => {},
   smallModel = {},
 }) {
   const { BrowserWindow, ipcMain, shell, app } = electron;
@@ -161,11 +164,45 @@ function start({
     }, 2500);
   });
 
+  // ----- typing: the island takes keyboard focus only while its text field
+  // is open (Ctrl+Space or a click on the S), and gives it back on submit,
+  // Escape or a click elsewhere.
+  let typing = false;
+  function closeInput() {
+    if (!typing) return;
+    typing = false;
+    if (!win.isDestroyed()) {
+      win.setFocusable(false);
+      win.blur();
+      send({ input: false });
+    }
+  }
+  function openInput() {
+    if (win.isDestroyed()) return;
+    typing = true;
+    win.setFocusable(true);
+    win.showInactive();
+    win.focus();
+    send({ input: true });
+  }
+  win.on("blur", closeInput);
+
   ipcMain.on("island:action", (event, data) => {
     if (event.sender !== win.webContents || !data || typeof data !== "object")
       return;
     if (data.type === "pointer") passThrough(data.inside !== true);
-    else if (data.type === "toggle" && typeof data.list === "string")
+    else if (data.type === "open") onOpen();
+    else if (data.type === "close") closeInput();
+    else if (data.type === "settings") {
+      closeInput();
+      onSettings();
+    } else if (data.type === "ask") {
+      // Only text typed into the focused island's own field.
+      const text = typeof data.text === "string" ? data.text.trim() : "";
+      if (!typing || !win.isFocused() || !text || text.length > 2000) return;
+      closeInput();
+      onAsk(text);
+    } else if (data.type === "toggle" && typeof data.list === "string")
       widgets.toggleItem(data.list, data.index);
     else if (data.type === "dismissTimer" && Number.isInteger(data.id))
       widgets.dismissTimer(data.id);
@@ -229,6 +266,16 @@ function start({
   let busy = null;
   return {
     window: win,
+    openInput,
+    closeInput,
+    typing: () => typing,
+    hasFocus: () => !win.isDestroyed() && win.isFocused(),
+    // A status line from the full agent, shown in the island.
+    say(text) {
+      if (typeof text !== "string" || !text.trim()) return;
+      if (text === widgets.message) return;
+      widgets.say(text);
+    },
     widgets,
     assistant,
     state: (state) => send({ state }),
