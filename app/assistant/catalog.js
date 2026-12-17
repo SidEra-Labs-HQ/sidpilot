@@ -230,7 +230,7 @@ function slack(n) {
 
 // The one entry closest to `n`, or null when none is close or two different
 // entries are equally close.
-function closest(map, n, keyOf, minLength = 4) {
+function closest(map, n, keyOf, minLength = 4, nearWords = false) {
   if (n.length < minLength || n.split(" ").length > 4) return null;
   const max = slack(n);
   const compact = n.replace(/ /g, "");
@@ -248,14 +248,21 @@ function closest(map, n, keyOf, minLength = 4) {
   if (best && !tie) return best;
   if (tie) return null;
   // "chrome" for "Google Chrome": every word of the request is a word of
-  // exactly one name.
+  // exactly one name. For apps, then the same with close spellings ("crome").
   const words = n.split(" ");
-  const hits = new Map();
-  for (const [name, entry] of map) {
-    const have = name.split(" ");
-    if (words.every((w) => have.includes(w))) hits.set(keyOf(entry), entry);
+  const near = (w, h) => w.length >= 4 && distance(w, h, slack(w)) <= slack(w);
+  for (const match of nearWords
+    ? [(w, h) => w === h, near]
+    : [(w, h) => w === h]) {
+    const hits = new Map();
+    for (const [name, entry] of map) {
+      const have = name.split(" ");
+      if (words.every((w) => have.some((h) => match(w, h))))
+        hits.set(keyOf(entry), entry);
+    }
+    if (hits.size) return hits.size === 1 ? [...hits.values()][0] : null;
   }
-  return hits.size === 1 ? [...hits.values()][0] : null;
+  return null;
 }
 
 // A name that can be typed into the Start menu (see start-search.js).
@@ -342,7 +349,9 @@ class Catalog {
     const start = byId(this.startApp(n, { fuzzy: false }));
     if (start || !fuzzy) return start;
     const id = (a) => a.id;
-    const close = closest(this.apps, n, id) || closest(this.installed, n, id);
+    const close =
+      closest(this.apps, n, id, 4, true) ||
+      closest(this.installed, n, id, 4, true);
     return close ? this.withStartId(close, n) : byId(this.startApp(n));
   }
   // The same app with its Start menu ID, when it is installed, so it opens

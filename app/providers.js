@@ -289,7 +289,14 @@ function routerModels(data) {
       (a, b) => Number(b.audio) - Number(a.audio) || a.id.localeCompare(b.id),
     );
 }
+// First-run setup is done once a connection was saved, or always in
+// local-only mode, where the saved connection is never used.
+function onboarded(config, localOnly) {
+  return localOnly || !!config.onboarded;
+}
+
 module.exports = {
+  onboarded,
   takeProviderEnvironment,
   availableKey,
   modelSettings,

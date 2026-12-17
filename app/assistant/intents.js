@@ -168,7 +168,7 @@ function parseOne(input, { catalog, now = Date.now() } = {}) {
     .toLowerCase()
     .replace(/[’']/g, "")
     .replace(/[“”"]/g, "")
-    .replace(/[?!.]+$/, "")
+    .replace(/[?!.,;:]+$/, "")
     .replace(/\s+/g, " ")
     .replace(polite, "")
     .replace(
@@ -180,6 +180,15 @@ function parseOne(input, { catalog, now = Date.now() } = {}) {
     .replace(/\b(?:a )?quarter (?:of an )?hour\b/g, "15 minutes")
     .trim();
   if (!text) return null;
+  // Speech can run the verb into the name: "OpenCrome", "Launchchrome". An
+  // app whose own name starts that way ("OpenShot") is opened as itself.
+  const glued = /^(open|launch)([a-z][a-z0-9]{2,})$/.exec(text);
+  if (glued && catalog)
+    text = catalog.app(text, { fuzzy: false })
+      ? "open " + text
+      : catalog.app(glued[2])
+        ? glued[1] + " " + glued[2]
+        : text;
 
   // --- Time and date
   if (

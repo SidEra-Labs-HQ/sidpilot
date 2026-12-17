@@ -16,18 +16,18 @@ body {
   justify-content: center;
   align-items: flex-start;
 }
-/* The island: one black shape hanging from the top edge of the screen.
-   Compact it holds the S; it grows to fit the sphere while you talk and
-   opens into a panel when clicked or when there's something to show.
-   Sizes are set from island.js so width and height animate together. */
+/* The island: no box of its own, just what it holds, at the top of the
+   screen. Compact it is the S alone; it grows to fit the sphere while you
+   talk and opens into a panel (which has its own dark card, below) when
+   clicked or when there's something to show. Sizes are set from island.js
+   so width and height animate together. */
 #island {
   position: relative;
   width: 136px;
   height: 36px;
   overflow: hidden;
-  background: #000;
+  background: transparent;
   border-radius: 0 0 18px 18px;
-  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.35);
   transition:
     width 0.42s cubic-bezier(0.2, 0.9, 0.25, 1.08),
     height 0.42s cubic-bezier(0.2, 0.9, 0.25, 1.08),
@@ -84,7 +84,10 @@ body {
 #panel {
   box-sizing: border-box;
   width: 320px;
-  padding: 0 16px 14px;
+  padding: 12px 16px 14px;
+  /* The only filled surface: keeps the panel's light text readable on any wallpaper. */
+  background: rgba(0, 0, 0, 0.86);
+  border-radius: 22px;
   animation: open 0.32s ease-out;
 }
 #panel[hidden] {
@@ -98,23 +101,17 @@ body {
 }
 /* A timer or reminder going off: a ring of light that pulses twice. */
 #island.alert {
-  box-shadow:
-    inset 0 0 0 1.5px rgba(54, 211, 153, 0.75),
-    0 6px 22px rgba(0, 0, 0, 0.35);
+  box-shadow: inset 0 0 0 1.5px rgba(54, 211, 153, 0.75);
 }
 #island.ring {
   animation: ring 0.9s ease-out 2;
 }
 @keyframes ring {
   0% {
-    box-shadow:
-      0 0 0 0 rgba(54, 211, 153, 0.8),
-      0 6px 22px rgba(0, 0, 0, 0.35);
+    box-shadow: 0 0 0 0 rgba(54, 211, 153, 0.8);
   }
   100% {
-    box-shadow:
-      0 0 0 12px rgba(54, 211, 153, 0),
-      0 6px 22px rgba(0, 0, 0, 0.35);
+    box-shadow: 0 0 0 12px rgba(54, 211, 153, 0);
   }
 }
 @media (prefers-reduced-motion: reduce) {

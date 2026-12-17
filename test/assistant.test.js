@@ -368,3 +368,33 @@ test("research says clearly when the search can't be reached", async () => {
   });
   await assert.rejects(r.run("x"), /needs the internet/);
 });
+
+test("speech that runs open into the app name still opens the app", () => {
+  const withChrome = new Catalog({
+    installed: { "Google Chrome": "C:\\Start Menu\\Google Chrome.lnk" },
+  });
+  // Heard as one word, misspelt, with the recognizer's trailing punctuation.
+  for (const heard of [
+    "OpenCrome.",
+    "Openchrome,",
+    "Launchchrome",
+    "open crome",
+  ]) {
+    const intent = parse(heard, { catalog: withChrome });
+    assert.equal(intent?.intent, "open.app", heard);
+    assert.equal(intent.app.label, "Google Chrome", heard);
+  }
+  for (const heard of ["OpenSpotify.", "Openspotfy,", "Open Spotify,"])
+    assert.equal(parse(heard, { catalog })?.app?.label, "Spotify", heard);
+  // A real app whose name starts with "open" is opened as itself.
+  const withOpenShot = new Catalog({
+    installed: { OpenShot: "C:\\Start Menu\\OpenShot.lnk" },
+  });
+  assert.equal(
+    parse("OpenShot", { catalog: withOpenShot })?.app?.label,
+    "OpenShot",
+  );
+  // Ordinary words that start with "open" are left alone.
+  for (const word of ["openness", "opener"])
+    assert.notEqual(parse(word, { catalog })?.intent, "open.app", word);
+});

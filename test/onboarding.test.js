@@ -8,6 +8,7 @@ const {
   credentials,
   routerModels,
   codexModels,
+  onboarded,
 } = require("../app/providers");
 const { permissions, requestMicrophone } = require("../app/permissions");
 const { Visibility } = require("../app/visibility");
@@ -327,4 +328,12 @@ test("Mac builds include microphone usage text and an audio-input entitlement fo
       /<key>com\.apple\.security\.device\.audio-input<\/key>\s*<true\s*\/>/,
     );
   }
+});
+
+test("local-only mode needs no first-run setup", () => {
+  // SIDPILOT_LOCAL_ONLY ignores the saved connection, so the Welcome
+  // screen would ask for a connection that is never used.
+  assert.equal(onboarded({}, true), true);
+  assert.equal(onboarded({}, false), false);
+  assert.equal(onboarded({ onboarded: true }, false), true);
 });

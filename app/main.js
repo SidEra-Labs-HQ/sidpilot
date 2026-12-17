@@ -73,6 +73,7 @@ const {
   codexModels,
   liveModels,
   defaults,
+  onboarded,
 } = require("./providers");
 const { Updates } = require("./updates");
 const { permissions, requestMicrophone } = require("./permissions");
@@ -376,7 +377,7 @@ function settings() {
     startedAtLogin,
     autoListen: !!config.autoListen,
     localVoice: !!config.localVoice,
-    onboarded: !!config.onboarded,
+    onboarded: onboarded(config, localModelsOnly),
     platform: process.platform,
     hypr: !!driver.hypr,
     gnome: !!driver.gnome,
