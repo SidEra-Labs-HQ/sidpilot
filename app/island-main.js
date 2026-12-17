@@ -1,0 +1,236 @@
+// Main-process side of the island and the fast assistant: the island
+// window, push-to-talk on Right Alt, and the assistant with its widgets.
+// main.js calls start() once and hands over a few hooks.
+const path = require("node:path");
+const { spawn } = require("node:child_process");
+const { Catalog, startMenu } = require("./assistant/catalog");
+const { Widgets } = require("./assistant/widgets");
+const { Actions } = require("./assistant/actions");
+const { Brain } = require("./assistant/brain");
+const { Assistant } = require("./assistant");
+const { Researcher, localAsk } = require("./assistant/research");
+const { nowPlaying } = require("./assistant/now-playing");
+
+const RIGHT_ALT = 0xa5;
+const width = 340;
+const height = 330;
+
+function launchExe(exe) {
+  return new Promise((resolve, reject) => {
+    // No shell: the name is one of the fixed catalogue entries.
+    const child = spawn(exe, [], {
+      detached: true,
+      stdio: "ignore",
+      windowsHide: false,
+    });
+    child.once("error", (e) =>
+      reject(
+        Error(e.code === "ENOENT" ? `${exe} isn't installed.` : e.message),
+      ),
+    );
+    child.once("spawn", () => {
+      child.unref();
+      resolve();
+    });
+  });
+}
+
+function start({
+  electron,
+  driver,
+  userData,
+  primary,
+  openWindowsApp,
+  windowsApps = [],
+  onPushToTalk,
+  smallModel = {},
+}) {
+  const { BrowserWindow, ipcMain, shell, app } = electron;
+  const baseUrl =
+    smallModel.baseUrl ||
+    process.env.SIDPILOT_SMALL_BASE_URL ||
+    "http://127.0.0.1:8092/v1";
+  const model =
+    smallModel.model || process.env.SIDPILOT_SMALL_MODEL || "qwen3.5-2b";
+  let installed = {};
+  try {
+    installed = startMenu();
+  } catch {
+    // Start-menu apps are a bonus; the fixed list still works.
+  }
+  const catalog = new Catalog({ installed });
+  const widgets = new Widgets({ file: path.join(userData, "island.json") });
+  const researcher = new Researcher({
+    ask: localAsk({ baseUrl, model }),
+    pages: 4,
+  });
+  const actions = new Actions({
+    widgets,
+    openExternal: (url) => shell.openExternal(url),
+    openPath: async (p) => {
+      const error = await shell.openPath(p);
+      if (error) throw Error(error);
+    },
+    showItemInFolder: async (p) => shell.showItemInFolder(p),
+    launch: async (run, id) =>
+      process.platform === "win32" && windowsApps.includes(id)
+        ? openWindowsApp(id)
+        : launchExe(run),
+    pressVk: async (code) => {
+      if (!driver.mediaKey) throw Error("Media keys work on Windows only.");
+      driver.mediaKey(code);
+    },
+    research: (topic, options) => researcher.run(topic, options),
+    fileRoots: [
+      "documents",
+      "desktop",
+      "downloads",
+      "pictures",
+      "music",
+      "videos",
+    ]
+      .map((name) => {
+        try {
+          return app.getPath(name);
+        } catch {
+          return null;
+        }
+      })
+      .filter(Boolean),
+  });
+  const brain = new Brain({ catalog, baseUrl, model });
+  const assistant = new Assistant({ catalog, actions, brain });
+
+  // ----- the window
+  const area = primary().bounds;
+  const win = new BrowserWindow({
+    width,
+    height,
+    x: Math.round(area.x + area.width / 2 - width / 2),
+    y: area.y,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    movable: false,
+    focusable: false,
+    skipTaskbar: true,
+    hasShadow: false,
+    alwaysOnTop: true,
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, "island-preload.js"),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+    },
+  });
+  win.setAlwaysOnTop(true, "screen-saver");
+  // Hidden from screenshots and screen sharing, so SidPilot never sees or
+  // sends its own island to a model.
+  win.setContentProtection(true);
+  win.setIgnoreMouseEvents(true, { forward: true });
+  win.loadFile(path.join(__dirname, "island.html"));
+  win.once("ready-to-show", () => win.showInactive());
+  win.webContents.on("will-navigate", (e) => e.preventDefault());
+  win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+
+  const send = (data) => {
+    if (!win.isDestroyed()) win.webContents.send("island:update", data);
+  };
+  widgets.on("change", (snapshot) => send({ widgets: snapshot }));
+  widgets.on("alert", () => send({ state: "speaking" }));
+
+  ipcMain.on("island:action", (event, data) => {
+    if (event.sender !== win.webContents || !data || typeof data !== "object")
+      return;
+    if (data.type === "pointer")
+      win.setIgnoreMouseEvents(!data.inside, { forward: true });
+    else if (data.type === "toggle" && typeof data.list === "string")
+      widgets.toggleItem(data.list, data.index);
+    else if (data.type === "dismissTimer" && Number.isInteger(data.id))
+      widgets.dismissTimer(data.id);
+    else if (
+      data.type === "media" &&
+      ["playpause", "next", "previous"].includes(data.key)
+    )
+      actions.media(data.key).then(refreshMusic, () => {});
+  });
+
+  // ----- now playing, only while something may be playing
+  let musicTimer = null;
+  async function refreshMusic() {
+    widgets.setPlaying(await nowPlaying());
+  }
+  musicTimer = setInterval(refreshMusic, 5000);
+  refreshMusic();
+
+  // ----- push-to-talk: hold Right Alt
+  let held = false;
+  let since = 0;
+  const poll =
+    driver.keyHeld &&
+    setInterval(() => {
+      const down = driver.keyHeld(RIGHT_ALT);
+      if (down && !held) {
+        held = true;
+        since = Date.now();
+        send({ state: "listening" });
+        onPushToTalk(true);
+      } else if (!down && held) {
+        held = false;
+        // A tap shorter than a quarter second is a normal key press.
+        onPushToTalk(false, Date.now() - since < 250);
+      }
+    }, 30);
+
+  // Warm the small model so the first request is quick.
+  brain.rewrite("open calculator").catch(() => {});
+
+  let busy = null;
+  return {
+    window: win,
+    widgets,
+    assistant,
+    state: (state) => send({ state }),
+    level: (level) => send({ level }),
+    // Typed or spoken text: true if the assistant handled it.
+    async handle(text, signal) {
+      busy?.abort();
+      const controller = new AbortController();
+      busy = controller;
+      const abort = () => controller.abort();
+      signal?.addEventListener("abort", abort, { once: true });
+      const intent = await assistant.understand(text, {
+        signal: controller.signal,
+      });
+      if (!intent) return null;
+      send({ state: intent.intent === "research" ? "thinking" : "acting" });
+      try {
+        const message = await actions.run(intent, {
+          signal: controller.signal,
+        });
+        send({ state: "idle" });
+        return message;
+      } catch (e) {
+        send({ state: "error" });
+        widgets.say(e.message);
+        setTimeout(() => send({ state: "idle" }), 900);
+        return e.message;
+      } finally {
+        signal?.removeEventListener("abort", abort);
+      }
+    },
+    stop() {
+      busy?.abort();
+      send({ state: "idle" });
+    },
+    dispose() {
+      clearInterval(poll);
+      clearInterval(musicTimer);
+      widgets.dispose();
+      if (!win.isDestroyed()) win.destroy();
+    },
+  };
+}
+
+module.exports = { start, RIGHT_ALT };

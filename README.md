@@ -108,6 +108,30 @@ Type one command at a time to skip the model entirely:
 Say or type "Hey SidPilot" or "Sid Pilot" before a command if you like; it's ignored.
 [All local commands](docs/commands.md)
 
+## The island
+
+On Windows a small SidEra **S** sits at the top centre of the screen. **Hold Right Alt and talk**; let go when you're done. While you talk, the S opens into a breathing sphere.
+
+Everyday requests are answered in the island itself, in about a millisecond and without opening another app:
+
+| Say or type | What you get |
+| --- | --- |
+| `set a timer for 10 minutes` · `I'm boiling pasta, give me 9 minutes` | A countdown in the island. |
+| `remind me to call mom at 6pm` | A reminder that survives a restart. |
+| `add milk and eggs to my shopping list` · `show my list` | A list you can tick off. |
+| `pause` · `next song` · `what's playing` | Music controls and the current song. |
+| `volume 30` · `mute` | Windows volume. |
+| `open spotify` · `open youtube` · `find my resume` | Apps, sites and files. |
+| `research the best budget laptops for students` | A cited summary written by the local model. |
+
+Rules handle the usual wording. Other phrasings go to a small local model (Qwen3.5-2B, about 1.2 GB) on `http://127.0.0.1:8092/v1`, which maps them to the same commands in about 1–2 seconds on a laptop CPU. Anything about the screen ("click the blue button") goes to your normal connection. To run the small model:
+
+```powershell
+llama-server -m Qwen3.5-2B-Q4_K_M.gguf --host 127.0.0.1 --port 8092 -c 4096 --jinja
+```
+
+Grade it on 50 everyday requests with `node scripts/eval-daily.js --small` (add `--research` for one live research task).
+
 ## What SidEra Labs changed
 
 - Renamed Opensky to SidPilot throughout. Removed the original author's personal pages, demo videos, website and

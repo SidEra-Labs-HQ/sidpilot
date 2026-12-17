@@ -86,6 +86,22 @@ class Speech {
     this.quiet = 0;
     this.active = false;
   }
+  // Push-to-talk: the key was released, so the sentence is over now.
+  // Submits what was heard, even if it never got loud enough to start.
+  end() {
+    if (!this.active && this.parts.filter(isLoud).length < 3) {
+      this.reset();
+      return false;
+    }
+    const audio = wave(Buffer.concat(this.parts), this.rate);
+    const pending = this.pending;
+    this.pending = null;
+    // start() interrupts and may clear the buffer, so take the audio first.
+    if (!this.active) this.start();
+    this.reset();
+    this.submit(audio, pending);
+    return true;
+  }
   push(bytes) {
     const data = Buffer.from(bytes);
     if (data.length !== this.rate / 25) return;

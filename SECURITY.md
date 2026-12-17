@@ -51,6 +51,16 @@ Enter an optional bearer key in **Settings → Connection** or set both `SIDPILO
 
 Use [trusted local servers](docs/local.md). Disable Ollama cloud features and Studio network sharing for offline use. SidPilot restricts these requests to IPv4 loopback, rejects redirects and checks model metadata. The checks can catch a wrong server or model. They can’t authenticate another program running under your account. Keep other users and untrusted software away from the ports. The initial model and server downloads require internet access.
 
+### The island and quick assistant (Windows)
+
+- **Everyday requests stay on your computer.** Timers, reminders, lists, music, volume, opening apps and sites, and file search are matched by fixed rules. When the rules don't match, the text goes to a small model on `127.0.0.1:8092` (`SIDPILOT_SMALL_BASE_URL` changes it). That model can only pick one of the same fixed commands, which the rules then check again. It never runs a shell command, and anything about the screen goes to your normal connection.
+- **Opening a site** goes to the fixed web address in the built-in list, or to a domain you said yourself, over `https`. Web and YouTube searches open DuckDuckGo or YouTube results in your browser.
+- **Research** (`research …`, `look into …`) is the one new destination. It sends your topic to `html.duckduckgo.com`, then downloads up to four result pages over `https` (600 KB each). The page text is summarized by the local small model only. Nothing goes to your cloud connection.
+- **Now playing** runs a fixed, read-only PowerShell script every 5 seconds to read Windows' media controls. No request or model text is passed to it.
+- **Push-to-talk:** while SidPilot runs, it checks whether Right Alt is held. Holding it starts the microphone the same way as the mic button; a tap under a quarter second does nothing.
+- **Stored values:** lists, timers and reminders are kept in `island.json` in Electron's user data directory, in plain text. Keep secrets out of them. Set `"island": false` in `preferences.json` to turn the island, the assistant and push-to-talk off.
+- The island window can't be focused, ignores the mouse except over its own panel, and is hidden from screenshots, so SidPilot never sends its own island to a model.
+
 ### While Gemini Live is listening
 
 **Sharing continues through silence.** A private notification or someone talking nearby can become part of the session. SidPilot samples your primary screen at up to one frame per second and sends extra images with typed commands and the results of actions. In text-only mode, it sends images on demand.

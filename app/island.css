@@ -1,0 +1,139 @@
+html,
+body {
+  margin: 0;
+  background: transparent;
+  overflow: hidden;
+  user-select: none;
+  font:
+    13px/1.35 "Segoe UI Variable",
+    "Segoe UI",
+    system-ui,
+    sans-serif;
+  color: #eef3ff;
+}
+body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+#orb {
+  width: 140px;
+  height: 100px;
+  pointer-events: none;
+}
+#panel {
+  margin-top: -18px;
+  width: 300px;
+  max-height: 210px;
+  overflow: hidden auto;
+  padding: 10px 14px 12px;
+  border-radius: 18px;
+  background: rgba(14, 18, 28, 0.88);
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
+  backdrop-filter: blur(14px);
+  animation: open 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+#panel[hidden] {
+  display: none;
+}
+@keyframes open {
+  from {
+    transform: translateY(-8px) scale(0.92);
+    opacity: 0;
+  }
+}
+#message {
+  margin: 0;
+  font-weight: 600;
+  text-align: center;
+}
+#widget:not(:empty) {
+  margin-top: 8px;
+}
+ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 2px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+li.done span {
+  text-decoration: line-through;
+  opacity: 0.5;
+}
+button {
+  font: inherit;
+  color: inherit;
+  background: rgba(255, 255, 255, 0.08);
+  border: 0;
+  border-radius: 999px;
+  padding: 3px 10px;
+  cursor: pointer;
+}
+button:hover {
+  background: rgba(47, 123, 255, 0.45);
+}
+.tick {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border-radius: 5px;
+  flex: none;
+}
+li.done .tick {
+  background: #2f7bff;
+}
+.timer {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  gap: 8px;
+}
+.bar {
+  grid-column: 1 / -1;
+  height: 3px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+.bar i {
+  display: block;
+  height: 100%;
+  background: #2f7bff;
+}
+.timer.done .bar i {
+  background: #36d399;
+}
+.left {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.music {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.music .info {
+  flex: 1;
+  min-width: 0;
+}
+.music .info b,
+.music .info small {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.music small,
+.when {
+  opacity: 0.65;
+}
+.research {
+  white-space: pre-wrap;
+  font-size: 12px;
+}

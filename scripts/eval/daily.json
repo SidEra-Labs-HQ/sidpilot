@@ -1,0 +1,180 @@
+[
+  {
+    "say": "Open Calculator",
+    "want": { "intent": "open.app", "name": "Calculator" }
+  },
+  {
+    "say": "open notepad",
+    "want": { "intent": "open.app", "name": "Notepad" }
+  },
+  {
+    "say": "launch file explorer",
+    "want": { "intent": "open.app", "name": "File Explorer" }
+  },
+  {
+    "say": "Hey SidPilot, open settings please",
+    "want": { "intent": "open.app", "name": "Settings" }
+  },
+  {
+    "say": "open spotify",
+    "want": { "intent": "open.app", "name": "Spotify" }
+  },
+  {
+    "say": "start the snipping tool",
+    "want": { "intent": "open.app", "name": "Snipping Tool" }
+  },
+  {
+    "say": "go to youtube",
+    "want": { "intent": "open.site", "url": "https://www.youtube.com/" }
+  },
+  {
+    "say": "take me to gmail",
+    "want": { "intent": "open.site", "url": "https://mail.google.com/" }
+  },
+  {
+    "say": "open github.com",
+    "want": { "intent": "open.site", "url": "https://github.com/" }
+  },
+  {
+    "say": "visit wikipedia",
+    "want": { "intent": "open.site", "url": "https://www.wikipedia.org/" }
+  },
+  {
+    "say": "search for cheap flights to Goa",
+    "want": { "intent": "search", "engine": "web" }
+  },
+  {
+    "say": "google how to make masala chai",
+    "want": { "intent": "search", "engine": "web" }
+  },
+  {
+    "say": "search youtube for lofi study music",
+    "want": { "intent": "search", "engine": "youtube" }
+  },
+  {
+    "say": "Play Billie Jean on Spotify",
+    "want": { "intent": "play", "service": "spotify" }
+  },
+  {
+    "say": "play the latest MKBHD video on youtube",
+    "want": { "intent": "play", "service": "youtube" }
+  },
+  { "say": "pause", "want": { "intent": "media", "key": "playpause" } },
+  { "say": "next song", "want": { "intent": "media", "key": "next" } },
+  { "say": "previous track", "want": { "intent": "media", "key": "previous" } },
+  {
+    "say": "Set the volume to 30",
+    "want": { "intent": "volume", "level": 30 }
+  },
+  { "say": "turn it down", "want": { "intent": "volume", "change": -10 } },
+  { "say": "mute", "want": { "intent": "volume", "mute": true } },
+  {
+    "say": "Set a timer for 10 minutes",
+    "want": { "intent": "timer.start", "seconds": 600 }
+  },
+  {
+    "say": "timer for 1 hour and 30 minutes",
+    "want": { "intent": "timer.start", "seconds": 5400 }
+  },
+  {
+    "say": "set a 7 minute timer for the eggs",
+    "want": { "intent": "timer.start", "seconds": 420 }
+  },
+  { "say": "cancel my timer", "want": { "intent": "timer.cancel" } },
+  {
+    "say": "Remind me at 6 to call Mom",
+    "want": { "intent": "reminder.add", "text": "call mom" }
+  },
+  {
+    "say": "remind me in 20 minutes to take the clothes out",
+    "want": { "intent": "reminder.add", "text": "take the clothes out" }
+  },
+  {
+    "say": "remind me tomorrow at 9 am to submit the report",
+    "want": { "intent": "reminder.add", "text": "submit the report" }
+  },
+  {
+    "say": "Add milk, eggs and bread to my shopping list",
+    "want": { "intent": "list.add", "list": "shopping" }
+  },
+  {
+    "say": "add finish slides to my todo list",
+    "want": { "intent": "list.add", "list": "todo" }
+  },
+  {
+    "say": "what's on my shopping list",
+    "want": { "intent": "list.show", "list": "shopping" }
+  },
+  {
+    "say": "cross off eggs from my shopping list",
+    "want": { "intent": "list.remove", "list": "shopping" }
+  },
+  {
+    "say": "make a packing list",
+    "want": { "intent": "list.add", "list": "packing" }
+  },
+  { "say": "Find my resume", "want": { "intent": "file.find" } },
+  { "say": "what time is it", "want": { "intent": "time" } },
+  { "say": "what's the date today", "want": { "intent": "date" } },
+  {
+    "say": "could you fire up the calculator for me",
+    "want": { "intent": "open.app", "name": "Calculator" },
+    "paraphrase": true
+  },
+  {
+    "say": "I'm boiling pasta, give me 9 minutes",
+    "want": { "intent": "timer.start", "seconds": 540 },
+    "paraphrase": true
+  },
+  {
+    "say": "don't let me forget to water the plants at 7",
+    "want": { "intent": "reminder.add" },
+    "paraphrase": true
+  },
+  {
+    "say": "we ran out of rice and onions",
+    "want": { "intent": "list.add", "list": "shopping" },
+    "paraphrase": true
+  },
+  {
+    "say": "crank it up a bit",
+    "want": { "intent": "volume", "change": 10 },
+    "paraphrase": true
+  },
+  {
+    "say": "skip this one",
+    "want": { "intent": "media", "key": "next" },
+    "paraphrase": true
+  },
+  {
+    "say": "throw on some arijit singh on spotify please",
+    "want": { "intent": "play", "service": "spotify" },
+    "paraphrase": true
+  },
+  {
+    "say": "how's the weather looking in Mumbai",
+    "want": { "intent": "search" },
+    "paraphrase": true
+  },
+  {
+    "say": "I want to check my email",
+    "want": { "intent": "open.site", "url": "https://mail.google.com/" },
+    "paraphrase": true
+  },
+  {
+    "say": "learn about the best budget laptops for students and give me a summary",
+    "want": { "intent": "research" },
+    "paraphrase": true,
+    "long": true
+  },
+  { "say": "click the blue Submit button", "want": { "intent": "screen" } },
+  {
+    "say": "what does this error on my screen mean",
+    "want": { "intent": "screen" }
+  },
+  {
+    "say": "scroll down and select the second result",
+    "want": { "intent": "screen" }
+  },
+  { "say": "fill in the name field with Sid", "want": { "intent": "screen" } }
+]

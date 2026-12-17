@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'"
+    />
+    <link rel="stylesheet" href="island.css" />
+    <title>SidPilot island</title>
+  </head>
+  <body>
+    <canvas id="orb" width="280" height="200" aria-hidden="true"></canvas>
+    <section id="panel" hidden aria-live="polite">
+      <p id="message"></p>
+      <div id="widget"></div>
+    </section>
+    <script src="island.js"></script>
+  </body>
+</html>

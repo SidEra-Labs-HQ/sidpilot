@@ -43,6 +43,7 @@ const {
 } = require("./languages");
 const { LocalCommands, folders, programs, validate } = require("./commands");
 const { windowsApps, openWindowsApp } = require("./windows-apps");
+const islandMain = require("./island-main");
 const Live = require("./realtime");
 const { Gemini } = require("./gemini");
 const LocalVision = require("./local-vision");
@@ -182,6 +183,8 @@ let config = {},
   shortcut,
   barReady = false,
   startedAtLogin = false;
+// The island and fast assistant (Windows): lists, timers, music, apps.
+let island = null;
 const ui = (name, data) =>
   bar && !bar.isDestroyed() && bar.webContents.send("ui", name, data);
 const status = (text) => ui("status", text);
@@ -542,6 +545,7 @@ function stop(message = "") {
   globalShortcut.unregister("Escape");
   ui("reset");
   status(message);
+  island?.state("idle");
 }
 function listeningTip() {
   return liveModels[provider()] || provider() === "minicpm"
@@ -562,6 +566,7 @@ function finish(message) {
   busy = false;
   status(message);
   ui("busy", false);
+  island?.state(voice ? "listening" : "idle");
   if (!voice) {
     if (!numbers.active) globalShortcut.unregister("Escape");
     ui("release");
@@ -1021,6 +1026,8 @@ function connect() {
     shortcuts,
     workflow: (text) =>
       isWorkflow(text) ? runWorkflow(text, true) : undefined,
+    assist: (text, signal) =>
+      island && !isWorkflow(text) ? island.handle(text, signal) : null,
     observe: (frame, share = true) =>
       guard.observe(frame, share && config.shareControls === true),
     point: (text) => guard.point(text, config.language),
@@ -1140,9 +1147,35 @@ ipcMain.on("hide", () => {
   stop();
   if (!bar.isDestroyed()) bar.hide();
 });
+let levelAt = 0;
 ipcMain.on("audio", (_, bytes) => {
   if (voice && !reviewing()) live?.audio(bytes);
+  if (island && Date.now() - levelAt > 60) {
+    levelAt = Date.now();
+    island.level(audioLevel(bytes));
+  }
 });
+// 16-bit PCM loudness, 0..1, only for the island's breathing.
+function audioLevel(bytes) {
+  const view = new Int16Array(
+    bytes.buffer ?? bytes,
+    bytes.byteOffset ?? 0,
+    Math.floor((bytes.byteLength ?? 0) / 2),
+  );
+  let sum = 0;
+  for (const v of view) sum += v * v;
+  return Math.min(1, Math.sqrt(sum / Math.max(1, view.length)) / 6000);
+}
+// Hold Right Alt to talk; letting go sends the sentence straight away.
+function pushToTalk(down, tap) {
+  if (down) {
+    if (!voice) ui("listen");
+    return;
+  }
+  if (tap || !live?.speech?.end) return;
+  if (live.speech.end()) island?.state("thinking");
+  else island?.state("idle");
+}
 ipcMain.handle("voice", async (_, automatic = false) => {
   if (waylandOnly) throw Error(tr(localOnlyMessage));
   const requested = epoch;
@@ -1351,6 +1384,16 @@ ipcMain.on("command", async (event, input) => {
   const saved = isWorkflow(input);
   // File operations stay local on GNOME. Replay still requests sharing.
   const localWorkflow = driver.gnome && saved && managesWorkflows(input);
+  if (!saved && !step && island) {
+    const token = epoch;
+    busy = true;
+    ui("busy", true);
+    const message = await island.handle(input).catch(() => null);
+    if (token !== epoch) return;
+    if (message) return finish(message);
+    busy = false;
+    ui("busy", false);
+  }
   if (!saved && !step && !configured() && !target) {
     ui("setup", input);
     return;
@@ -1445,6 +1488,8 @@ function windowFor(file, options) {
   return win;
 }
 function cleanup() {
+  island?.dispose();
+  island = null;
   numbers.clear();
   guard.reset();
   epoch++;
@@ -1552,6 +1597,21 @@ else
         previous = undefined;
       });
     bar.setBounds(layout.place(primary().workArea, null, compact.height));
+    if (process.platform === "win32" && config.island !== false)
+      try {
+        island = islandMain.start({
+          electron: { BrowserWindow, ipcMain, shell, app },
+          driver,
+          userData: app.getPath("userData"),
+          primary,
+          openWindowsApp,
+          windowsApps,
+          onPushToTalk: pushToTalk,
+        });
+      } catch (e) {
+        // The island is optional; the bar keeps working without it.
+        console.error("Island:", e.message);
+      }
     if (process.platform === "win32")
       stopActiveWatch = watchActiveWindow(bar, () => {
         previous = driver.active();

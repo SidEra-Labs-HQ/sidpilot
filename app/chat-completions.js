@@ -93,6 +93,13 @@ class ChatCompletions {
         if (turn.signal.aborted) return;
         if (!text) return noTranscript(this);
         this.partial?.(text);
+        // The fast assistant (timers, lists, music, apps) answers first.
+        const assisted = await this.assist?.(text, turn.signal);
+        if (turn.signal.aborted) return;
+        if (assisted) {
+          this.done(assisted);
+          return;
+        }
         const workflow = this.workflow?.(text);
         if (workflow) {
           const result = await workflow;

@@ -134,6 +134,18 @@ function windows() {
     focus,
     typing: () => windowsTyping(held),
     enterHeld: () => held(13) < 0,
+    // Push-to-talk polls one key; media keys go through SendInput as
+    // extended virtual keys, the same as a keyboard's own media buttons.
+    keyHeld: (code) => held(code) < 0,
+    mediaKey: (code) => {
+      for (const down of [true, false]) {
+        const b = Buffer.alloc(40);
+        b.writeUInt32LE(1);
+        b.writeUInt16LE(code, 8);
+        b.writeUInt32LE(1 | (down ? 0 : 2), 12);
+        if (!send(1, b, 40)) throw Error("Windows blocked the media key.");
+      }
+    },
     waitForApprovalRelease: (options) => waitForApprovalRelease(held, options),
     waitForEnterRelease: (options) => waitForEnterRelease(held, options),
     move: (p) => {
