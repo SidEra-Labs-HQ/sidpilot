@@ -622,8 +622,8 @@ function parseOne(input, { catalog, now = Date.now() } = {}) {
         url: "https://" + domain[1] + (domain[2] || "/"),
       };
     // An app the catalogue doesn't know: find it in the Start menu.
-    if (catalog && startable(text, target))
-      return { intent: "open.search", name: target };
+    const installed = startable(text, target) && catalog?.startName?.(target);
+    if (installed) return { intent: "open.search", name: installed };
   }
   return null;
 }
@@ -641,7 +641,7 @@ function startable(text, target) {
   if (!/^[a-z0-9][a-z0-9 .&'+-]{0,38}[a-z0-9.+]$/.test(target)) return false;
   if (target.split(" ").length > 4 || / and | then /.test(" " + target + " "))
     return false;
-  return !/\b(?:the|my|a|an|this|that|these|those|it|its|your|our|some|new|last|latest|recent|file|files|folder|document|doc|email|emails|mail|message|messages|tab|tabs|window|page|link|photo|picture|video|song|chat|website|site|settings for)\b/.test(
+  return !/\b(?:the|my|a|an|this|that|these|those|it|its|your|our|some|new|last|latest|recent|file|files|folder|document|doc|email|emails|mail|message|messages|tab|tabs|window|page|photo|picture|video|song|chat|website|site|settings for)\b/.test(
     target,
   );
 }

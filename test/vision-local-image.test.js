@@ -1,3 +1,6 @@
+// Ignore the person's own SidPilot settings (local-only mode, image size).
+for (const name of Object.keys(process.env))
+  if (/^SIDPILOT_/.test(name)) delete process.env[name];
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const {

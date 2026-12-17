@@ -221,8 +221,12 @@ function closest(map, n, keyOf, minLength = 4) {
   return hits.size === 1 ? [...hits.values()][0] : null;
 }
 
+// A name that can be typed into the Start menu (see start-search.js).
+const START_NAME = /^[\p{L}\p{N}][\p{L}\p{N} .&'+-]{0,38}[\p{L}\p{N}.+]$/u;
+
 class Catalog {
-  constructor({ installed = {} } = {}) {
+  constructor({ installed = {}, startApps = [] } = {}) {
+    this.setStartApps(startApps);
     this.apps = new Map();
     for (const [id, app] of Object.entries(apps)) {
       for (const name of [id, app.label, ...app.say])
@@ -263,6 +267,27 @@ class Catalog {
     const exact = this.sites.get(n);
     if (exact || !fuzzy) return exact || null;
     return closest(this.sites, n, (url) => url, 5);
+  }
+  // Names of apps installed in the Start menu (Get-StartApps), including
+  // Store apps that have no shortcut file.
+  setStartApps(names) {
+    this.startApps = new Map();
+    for (const name of Array.isArray(names) ? names : []) {
+      if (typeof name !== "string" || !START_NAME.test(name.trim())) continue;
+      const key = normal(name);
+      if (key && !this.startApps.has(key)) this.startApps.set(key, name.trim());
+    }
+  }
+  // The installed name to search Start for, or null. Only installed names,
+  // so Start's best match is the app and never "Search the web".
+  startName(name) {
+    const n = normal(name)
+      .replace(/ (?:app|application|program)$/, "")
+      .trim();
+    if (!n) return null;
+    return (
+      this.startApps.get(n) || closest(this.startApps, n, (v) => v) || null
+    );
   }
   appNames() {
     return [

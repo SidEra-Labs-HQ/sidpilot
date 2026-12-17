@@ -2,7 +2,7 @@
 // window, push-to-talk on Ctrl+Alt, and the assistant with its widgets.
 // main.js calls start() once and hands over a few hooks.
 const path = require("node:path");
-const { spawn } = require("node:child_process");
+const { spawn, execFile } = require("node:child_process");
 const { Catalog, startMenu } = require("./assistant/catalog");
 const { Widgets } = require("./assistant/widgets");
 const { Actions } = require("./assistant/actions");
@@ -74,6 +74,22 @@ function start({
     // Start-menu apps are a bonus; the fixed list still works.
   }
   const catalog = new Catalog({ installed });
+  // Installed Start-menu app names, Store apps included, for "open <app>"
+  // through Start search. A fixed command with no input; errors are ignored.
+  if (process.platform === "win32")
+    execFile(
+      "powershell.exe",
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "Get-StartApps | Select-Object -ExpandProperty Name",
+      ],
+      { windowsHide: true, timeout: 15000 },
+      (error, stdout) => {
+        if (!error) catalog.setStartApps(String(stdout).split(/\r?\n/));
+      },
+    );
   const widgets = new Widgets({ file: path.join(userData, "island.json") });
   const researcher = new Researcher({
     ask: localAsk({ baseUrl, model }),
@@ -144,6 +160,14 @@ function start({
       nodeIntegration: false,
     },
   });
+  // With display scaling Windows may round the width up (340 becomes 345
+  // at 125%); centre on the width the window really got.
+  const centre = () => {
+    const b = win.getBounds();
+    const x = Math.round(area.x + (area.width - b.width) / 2);
+    if (b.x !== x || b.y !== area.y) win.setPosition(x, area.y);
+  };
+  centre();
   win.setAlwaysOnTop(true, "screen-saver");
   // Hidden from screenshots and screen sharing, so SidPilot never sees or
   // sends its own island to a model.

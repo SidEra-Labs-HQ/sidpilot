@@ -84,14 +84,17 @@ test("only short plain names are typed into Start", async () => {
 });
 
 test("an unknown app name goes to Start; screen and file requests don't", () => {
-  const catalog = { site: () => null, app: () => null };
+  const { Catalog } = require("../app/assistant/catalog");
+  const catalog = new Catalog({
+    startApps: ["Blender", "OBS Studio", "Phone Link", "C:\\x.exe"],
+  });
   assert.deepEqual(parse("open blender", { catalog }), {
     intent: "open.search",
-    name: "blender",
+    name: "Blender",
   });
   assert.deepEqual(parse("launch obs studio", { catalog }), {
     intent: "open.search",
-    name: "obs studio",
+    name: "OBS Studio",
   });
   for (const no of [
     "open the last email",
@@ -122,8 +125,8 @@ test("a failed direct launch falls back to Start search", async () => {
     app: { id: "x", label: "Blender", run: "x.exe" },
   });
   assert.deepEqual(searched, ["Blender"]);
-  await actions.run({ intent: "open.search", name: "obs studio" });
-  assert.deepEqual(searched, ["Blender", "obs studio"]);
+  await actions.run({ intent: "open.search", name: "OBS Studio" });
+  assert.deepEqual(searched, ["Blender", "OBS Studio"]);
   const plain = new Actions({
     widgets,
     launch: async () => {

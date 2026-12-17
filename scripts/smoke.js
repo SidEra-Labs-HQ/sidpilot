@@ -21,6 +21,15 @@ const dir = fs.mkdtempSync(
   require("node:path").join(require("node:os").tmpdir(), "sidpilot-test-"),
 );
 app.setPath("userData", dir);
+// The bar's own screens are tested here with the island off (see
+// smoke-island.js), and without the person's own SidPilot settings, which
+// would start local models and change how commands run.
+fs.writeFileSync(
+  require("node:path").join(dir, "preferences.json"),
+  JSON.stringify({ island: false }),
+);
+for (const name of Object.keys(process.env))
+  if (/^SIDPILOT_/.test(name)) delete process.env[name];
 // Keep a login entry out of the real desktop config while the smoke test runs.
 const xdg = require("node:path").join(dir, "xdg");
 process.env.XDG_CONFIG_HOME = xdg;
