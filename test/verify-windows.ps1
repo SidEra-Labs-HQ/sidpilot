@@ -7,7 +7,7 @@ $koffi = Join-Path $fixture $native
 
 function Get-AuthenticodeSignature([string]$LiteralPath) {
   $kind = Get-Content -LiteralPath $LiteralPath
-  $signer = [pscustomobject]@{ Subject = "Monstar Lab Pte Ltd" }
+  $signer = [pscustomobject]@{ Subject = "SidEra Labs" }
   if ($kind -eq 'Vendor') { $signer.Subject = "Microsoft Corporation" }
   $signer | Add-Member ScriptMethod GetNameInfo { $this.Subject }
   [pscustomobject]@{
@@ -39,11 +39,11 @@ try {
   & $verify -Path (Join-Path $fixture 'SidPilot.exe')
   $nested = Join-Path $fixture 'resources\d3dcompiler_47.dll'
   Set-Content -LiteralPath $nested -Value 'Vendor'
-  Expect-Failure 'Monstar Lab.*d3dcompiler_47'
+  Expect-Failure 'SidEra Labs.*d3dcompiler_47'
   Remove-Item -LiteralPath $nested
   foreach ($kind in 'Unsigned', 'Untimed', 'Vendor') {
     Set-Content -LiteralPath $koffi -Value $kind
-    Expect-Failure 'Monstar Lab.*koffi.node'
+    Expect-Failure 'SidEra Labs.*koffi.node'
   }
   Remove-Item -LiteralPath $koffi
   Expect-Failure 'Missing Windows components.*koffi.node'
