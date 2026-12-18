@@ -376,11 +376,13 @@ class Catalog {
     for (const [name, link] of Object.entries(installed)) {
       const key = normal(name);
       if (!key || typeof link !== "string" || !/\.lnk$/i.test(link)) continue;
+      // Shortcuts are Windows paths, so read them with Windows rules on every
+      // platform (tests run on Linux and macOS too).
+      const base = path.win32.basename(link).replace(/\.lnk$/i, "");
       // Only a shortcut named exactly like the app ("Task Manager.lnk").
-      if (normal(path.basename(link).replace(/\.lnk$/i, "")) === key)
-        this.links.set(key, link);
+      if (normal(base) === key) this.links.set(key, link);
       if (this.apps.has(key)) continue;
-      const label = path.basename(link).replace(/\.lnk$/i, "") || key;
+      const label = base || key;
       this.installed.set(key, { id: "lnk:" + key, label, link });
     }
   }
