@@ -6,8 +6,9 @@ before clicks and typing unless you change that, and you can stop it at any time
 
 SidPilot is a SidEra Labs fork of [Opensky](https://github.com/saadkamal/opensky) by Saad Kamal and the Opensky
 contributors, used under the MIT licence. Most of the app, its desktop drivers and its tests are their work.
-SidEra Labs renamed it, added NVIDIA Nemotron as a connection, added Gemini and NVIDIA to the command line, and
-added a prompt test that grades models (see [What SidEra Labs changed](#what-sidera-labs-changed)).
+SidEra Labs renamed it and added the island (a notch at the top of the screen with push-to-talk, timers, lists,
+reminders and music), a fast local assistant for everyday requests, a local-only mode, and NVIDIA Nemotron and
+Gemini connections (see [What SidEra Labs changed](#what-sidera-labs-changed)).
 
 [Quick start](#quick-start) · [Connections](#choose-a-connection) · [Command line](docs/cli.md) ·
 [Test a model](#grade-a-model-on-several-prompts) · [Security and privacy](SECURITY.md) · [Limits](#limits)
@@ -33,7 +34,7 @@ npm start
 3. Press <kbd>Ctrl</kbd> + <kbd>Space</kbd> or choose **Show SidPilot** from the tray, then type a request.
 
 > [!IMPORTANT]
-> Use **Stop** in the bar or tray to end a session. Where global shortcuts work, <kbd>Esc</kbd> stops a task.
+> Use **Stop** in the tray menu to end a session. Where global shortcuts work, <kbd>Esc</kbd> stops a task.
 > Moving the mouse yourself pauses it. Gemini Live and MiniCPM Live share your microphone and screen even when
 > you're silent. Close private windows and watch each action. [What leaves your computer](SECURITY.md)
 
@@ -176,6 +177,17 @@ Grade it on 50 everyday requests with `node scripts/eval-daily.js --small` (add 
   checked so they aren't saved under the wrong service.
 - Added `nvidia` and `gemini` (Gemini's OpenAI-compatible endpoint) to the command line.
 - Added `scripts/eval-prompts.js`, which grades a model on six prompts, plus tests for all of the above.
+- Replaced the input bar on Windows with [the island](#the-island): a black notch with a text field, push-to-talk
+  (hold Ctrl+Alt; Windows' own recognizer or a local Parakeet model), timers, reminders, lists, music and volume
+  controls, and window controls for any open app.
+- Added a fast local assistant: rules plus an optional small local model (Qwen3.5-2B) answer everyday requests
+  without the screen, split compound requests, open any installed Start-menu app by name, search stores and sites
+  directly, and play YouTube videos straight away. Risky requests still go to the screen agent and its reviews.
+- Added [local-only mode](#local-only) (`SIDPILOT_LOCAL_ONLY=1`) with a local vision model, so no cloud model or key
+  is ever used.
+- Ported safety checks from SidEra Labs' [SidGlide](https://github.com/SidEra-Labs-HQ/sidglide): it refuses to type
+  anything that looks like a key or card number and pauses when the model keeps sending the same actions.
+- Added `scripts/eval-daily.js`, which grades 50 everyday requests by their effects, with a held-out set.
 
 ## Limits
 

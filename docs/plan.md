@@ -11,7 +11,7 @@ already done, and what comes next.
 | SidGlide (SidEra Labs, Python) | MIT, ours | Thinking off for local models, refusing to type secrets and card numbers, stopping when the model repeats itself, NVIDIA and Gemini setup | Done: ported to JavaScript with tests |
 | [Nūs Desktop](https://github.com/potlakai/nus-desktop) by Pranav Desu | MIT | Ideas only so far: a panic key that stops and hides everything, an overlay hidden from screen sharing, "keep the steps" replay without a model call | SidPilot already has password-field skipping, a capture-protected review window and saved workflows. Panic key is next |
 | [Nixi](https://heynixi.app/) | Closed source, no licence | Nothing copied. Its source isn't public, so it can't be cloned, and SidEra Labs won't decompile its installer. Its public feature list shows what users want: push-to-talk dictation into any text box, a wake phrase, timers and volume by voice | Build our own versions (phase 2) |
-| Freefall-based SidGlide (`SidGlide-work`) | MIT | Idea: a small "decider" model that answers quick yes/no questions so the big model only plans | Owned by another session; take the idea, not the code, unless that work is finished and merged |
+| Freefall (MIT), via an unreleased SidGlide experiment | MIT | Idea: a small "decider" model that answers quick yes/no questions so the big model only plans | Idea only; SidPilot's small local model now plays this role for everyday requests |
 
 Every reused piece keeps its original copyright notice in [LICENSE](../LICENSE) or next to the code.
 
