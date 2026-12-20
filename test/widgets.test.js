@@ -194,3 +194,23 @@ test("dispose cancels every pending timer and reminder", () => {
   clock.advance(20000);
   assert.equal(alerts.length, 0);
 });
+
+test("now playing keeps a thumbnail and timeline, never a non-image", () => {
+  const { w, changes } = setup();
+  const art = "data:image/jpeg;base64,/9j/4AAQ";
+  w.setPlaying({
+    title: "Video",
+    artist: "Channel",
+    app: "Chrome",
+    playing: true,
+    art,
+    position: 10,
+    duration: 200,
+  });
+  assert.equal(changes.at(-1).playing.art, art);
+  assert.equal(changes.at(-1).playing.position, 10);
+  assert.equal(changes.at(-1).playing.duration, 200);
+  w.setPlaying({ title: "Video", art: "javascript:alert(1)", position: "x" });
+  assert.equal(changes.at(-1).playing.art, undefined);
+  assert.equal(changes.at(-1).playing.position, undefined);
+});

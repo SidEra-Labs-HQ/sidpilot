@@ -6,6 +6,9 @@
 //
 //   node scripts/eval-daily.js                 rules only, scripts/eval/daily.json
 //   node scripts/eval-daily.js --holdout       held-out set, scripts/eval/daily-holdout.json
+//   node scripts/eval-daily.js --set wide      any set, here scripts/eval/wide.json
+//   node scripts/eval-daily.js --offline       no network beyond this PC, like a
+//     PC without Wi-Fi; shows what tried to go online (scripts/offline.js)
 //   node scripts/eval-daily.js --small         rules + small model
 //     (SIDPILOT_SMALL_BASE_URL, default http://127.0.0.1:8092/v1)
 //   node scripts/eval-daily.js --small --research   also run one live research task
@@ -526,22 +529,27 @@ function options(argv) {
   const at = argv.indexOf("--min");
   const min = at >= 0 ? Number(argv[at + 1]) : null;
   if (at >= 0 && !Number.isFinite(min)) throw Error("--min needs a number.");
+  const named = argv.indexOf("--set");
+  const set = named >= 0 ? argv[named + 1] : null;
+  // A set is a file name under scripts/eval, never a path.
+  if (named >= 0 && !/^\w[\w-]*$/.test(set || ""))
+    throw Error("--set needs a task set name, like wide.");
+  const holdout = argv.includes("--holdout");
   return {
     small: argv.includes("--small"),
     live: argv.includes("--research"),
     json: argv.includes("--json"),
-    holdout: argv.includes("--holdout"),
+    holdout,
+    offline: argv.includes("--offline"),
+    set: set || (holdout ? "daily-holdout" : "daily"),
     min,
   };
 }
 
 async function main(argv = process.argv.slice(2)) {
   const opts = options(argv);
-  const file = path.join(
-    __dirname,
-    "eval",
-    opts.holdout ? "daily-holdout.json" : "daily.json",
-  );
+  const network = opts.offline ? require("./offline").goOffline() : null;
+  const file = path.join(__dirname, "eval", opts.set + ".json");
   const tasks = loadTasks(file);
   const catalog = new Catalog();
   const baseUrl =
@@ -588,19 +596,25 @@ async function main(argv = process.argv.slice(2)) {
     }
   }
   const summary = summarize(rows);
+  const offline = network && { blocked: [...new Set(network.blocked)] };
   if (opts.json)
     console.log(
       JSON.stringify(
-        { set: path.basename(file), ...summary, rows, research },
+        { set: path.basename(file), ...summary, offline, rows, research },
         null,
         1,
       ),
     );
   else {
     console.log(
-      `${path.basename(file)} · ${opts.small ? "rules + small model" : "rules only"}`,
+      `${path.basename(file)} · ${opts.small ? "rules + small model" : "rules only"}${offline ? " · offline" : ""}`,
     );
     console.log(report(rows, summary));
+    if (offline)
+      console.log(
+        `Offline: ${network.blocked.length} blocked attempts to reach the internet` +
+          (offline.blocked.length ? ` (${offline.blocked.join(", ")})` : ""),
+      );
     if (research)
       console.log(
         research.ok

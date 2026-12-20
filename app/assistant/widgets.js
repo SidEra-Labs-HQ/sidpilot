@@ -15,6 +15,25 @@ const maxItems = 50;
 const maxLists = 20;
 const maxText = 120;
 
+// The thumbnail and timeline of what's playing, only when well formed.
+const imageData =
+  /^data:image\/(?:jpeg|png|gif|webp|bmp);base64,[A-Za-z0-9+/]+={0,2}$/;
+function media({ art, position, duration }) {
+  const out = {};
+  if (typeof art === "string" && art.length < 900000 && imageData.test(art))
+    out.art = art;
+  if (
+    typeof duration === "number" &&
+    duration > 0 &&
+    Number.isFinite(duration) &&
+    typeof position === "number" &&
+    Number.isFinite(position)
+  ) {
+    out.duration = duration;
+    out.position = Math.min(duration, Math.max(0, position));
+  }
+  return out;
+}
 function clip(text) {
   const t = String(text).replace(/\s+/g, " ").trim();
   return t.length > maxText ? t.slice(0, maxText - 1) + "…" : t;
@@ -333,6 +352,7 @@ class Widgets extends EventEmitter {
           artist: clip(info.artist || ""),
           app: clip(info.app || ""),
           playing: !!info.playing,
+          ...media(info),
         }
       : null;
     if (!same) this.changed(undefined, { quiet: true });

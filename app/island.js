@@ -561,6 +561,72 @@ function el(tag, attrs = {}, ...children) {
   for (const c of children) e.append(c);
   return e;
 }
+// What's playing: the video's thumbnail or cover, its title, the channel or
+// artist and app, where playback is, and the media keys.
+function player(p) {
+  const info = el(
+    "div",
+    { class: "info" },
+    el("b", {}, p.title || "Nothing playing"),
+    el("small", {}, [p.artist, p.app].filter(Boolean).join(" · ")),
+  );
+  const box = p.art
+    ? el(
+        "div",
+        { class: "now" },
+        el("img", { class: "art", src: p.art, alt: "" }),
+        info,
+      )
+    : el("div", { class: "now" }, info);
+  const rows = [box];
+  if (p.duration > 0) {
+    const fill = el("div", { class: "fill" });
+    const position = Math.round(p.position || 0);
+    fill.style.width = `${Math.round((100 * position) / p.duration)}%`;
+    rows.push(
+      el(
+        "div",
+        { class: "timeline" },
+        el("span", {}, clockText(position)),
+        el("div", { class: "track" }, fill),
+        el("span", {}, clockText(Math.round(p.duration))),
+      ),
+    );
+  }
+  rows.push(
+    el(
+      "div",
+      { class: "keys" },
+      el(
+        "button",
+        {
+          "aria-label": "Previous",
+          onclick: () =>
+            window.island.action({ type: "media", key: "previous" }),
+        },
+        "⏮",
+      ),
+      el(
+        "button",
+        {
+          "aria-label": p.playing ? "Pause" : "Play",
+          onclick: () =>
+            window.island.action({ type: "media", key: "playpause" }),
+        },
+        p.playing ? "⏸" : "▶",
+      ),
+      el(
+        "button",
+        {
+          "aria-label": "Next",
+          onclick: () => window.island.action({ type: "media", key: "next" }),
+        },
+        "⏭",
+      ),
+    ),
+  );
+  return el("div", { class: "music" }, ...rows);
+}
 function empty(text) {
   return el("p", { class: "empty" }, text);
 }
@@ -717,47 +783,8 @@ function renderWidget() {
         : empty("No reminders"),
     );
   } else if (focus === "music") {
-    const p = data.playing;
     widgetEl.append(
-      !p
-        ? empty("Nothing playing")
-        : el(
-            "div",
-            { class: "music" },
-            el(
-              "div",
-              { class: "info" },
-              el("b", {}, p.title || "Nothing playing"),
-              el("small", {}, [p.artist, p.app].filter(Boolean).join(" · ")),
-            ),
-            el(
-              "button",
-              {
-                "aria-label": "Previous",
-                onclick: () =>
-                  window.island.action({ type: "media", key: "previous" }),
-              },
-              "⏮",
-            ),
-            el(
-              "button",
-              {
-                "aria-label": p.playing ? "Pause" : "Play",
-                onclick: () =>
-                  window.island.action({ type: "media", key: "playpause" }),
-              },
-              p.playing ? "⏸" : "▶",
-            ),
-            el(
-              "button",
-              {
-                "aria-label": "Next",
-                onclick: () =>
-                  window.island.action({ type: "media", key: "next" }),
-              },
-              "⏭",
-            ),
-          ),
+      data.playing ? player(data.playing) : empty("Nothing playing"),
     );
   } else if (focus === "research" && data.research) {
     widgetEl.append(el("div", { class: "research" }, data.research));

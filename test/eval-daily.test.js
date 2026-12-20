@@ -283,9 +283,19 @@ test("categories and options", () => {
     live: false,
     json: false,
     holdout: true,
+    offline: false,
+    set: "daily-holdout",
     min: 80,
   });
+  assert.equal(options([]).set, "daily");
+  assert.deepEqual(
+    [options(["--set", "wide", "--offline"])].map((o) => [o.set, o.offline]),
+    [["wide", true]],
+  );
   assert.throws(() => options(["--min"]), /needs a number/);
+  // A set is a name under scripts/eval, never a path.
+  for (const bad of [[], ["../package"], ["C:\\x"], ["--small"]])
+    assert.throws(() => options(["--set", ...bad]), /needs a task set name/);
 });
 
 test("task files are well formed", () => {

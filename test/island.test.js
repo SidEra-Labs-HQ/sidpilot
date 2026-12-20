@@ -511,3 +511,99 @@ test("an idle notch slides up, and a touch at the top middle brings it back", ()
   island.advance(2600);
   assert.equal(tucked(), true);
 });
+
+test("now playing carries the video's thumbnail and timeline", () => {
+  // A 1x1 JPEG and PNG header: only real images become a preview.
+  const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16]).toString("base64");
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10]).toString("base64");
+  const info = parse(
+    JSON.stringify({
+      title: "Lofi beats",
+      artist: "Some Channel",
+      app: "chrome.exe",
+      status: "Playing",
+      thumb: jpeg,
+      position: 12.5,
+      duration: 300,
+    }),
+  );
+  assert.equal(info.art, "data:image/jpeg;base64," + jpeg);
+  assert.equal(info.position, 12.5);
+  assert.equal(info.duration, 300);
+  assert.equal(
+    parse(JSON.stringify({ title: "x", thumb: png })).art,
+    "data:image/png;base64," + png,
+  );
+  // Not an image, or far too big: no preview, the rest still shows.
+  const junk = parse(
+    JSON.stringify({
+      title: "x",
+      thumb: Buffer.from("<svg>").toString("base64"),
+    }),
+  );
+  assert.equal(junk.art, undefined);
+  assert.equal(junk.title, "x");
+  const huge = "/9j/" + "A".repeat(700000);
+  assert.equal(
+    parse(JSON.stringify({ title: "x", thumb: huge })).art,
+    undefined,
+  );
+  // A live stream or no timeline: no progress bar.
+  const live = parse(JSON.stringify({ title: "x", position: 5, duration: 0 }));
+  assert.equal(live.duration, undefined);
+});
+
+test("the player shows the thumbnail, title, channel and progress", () => {
+  const island = loadIsland();
+  const art = "data:image/jpeg;base64,/9j/4AAQ";
+  island.update({
+    widgets: snapshot({
+      focus: "music",
+      playing: {
+        title: "Lofi beats",
+        artist: "Some Channel",
+        app: "Chrome",
+        playing: true,
+        art,
+        position: 75,
+        duration: 300,
+      },
+    }),
+  });
+  const widget = island.ids.widget;
+  const img = widget.find((e) => e.tag === "img");
+  assert.equal(img.attrs.src, art);
+  assert.equal(img.attrs.alt, "");
+  assert.match(widget.text(), /Lofi beats/);
+  assert.match(widget.text(), /Some Channel · Chrome/);
+  assert.match(widget.text(), /1:15/);
+  assert.match(widget.text(), /5:00/);
+  const fill = widget.find((e) => e.className === "fill");
+  assert.equal(fill.style.width, "25%");
+  // No thumbnail: no broken image.
+  island.update({
+    widgets: snapshot({
+      focus: "music",
+      playing: { title: "Song", artist: "", app: "Spotify", playing: false },
+    }),
+  });
+  assert.equal(
+    island.ids.widget.find((e) => e.tag === "img"),
+    null,
+  );
+});
+
+test("the island is a curved black pill around the S, and may show thumbnails", () => {
+  const css = fs.readFileSync(
+    path.join(__dirname, "../app/island.css"),
+    "utf8",
+  );
+  const rule = /#island \{([^}]*)\}/.exec(css)[1];
+  assert.match(rule, /background: #000/);
+  assert.match(rule, /border-radius: 0 0 \d+px \d+px/);
+  const html = fs.readFileSync(
+    path.join(__dirname, "../app/island.html"),
+    "utf8",
+  );
+  assert.match(html, /img-src 'self' data:/);
+});

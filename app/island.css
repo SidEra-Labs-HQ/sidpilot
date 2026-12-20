@@ -16,18 +16,18 @@ body {
   justify-content: center;
   align-items: flex-start;
 }
-/* The island: no box of its own, just what it holds, at the top of the
-   screen. Compact it is the S alone; it grows to fit the sphere while you
-   talk and opens into a panel (which has its own dark card, below) when
-   clicked or when there's something to show. Sizes are set from island.js
-   so width and height animate together. */
+/* The island: a black notch hanging from the top of the screen, curved
+   round the S. It grows to fit the sphere while you talk and opens into a
+   panel when clicked or when there's something to show. Sizes are set from
+   island.js so width and height animate together. */
 #island {
   position: relative;
   width: 136px;
   height: 36px;
   overflow: hidden;
-  background: transparent;
+  background: #000;
   border-radius: 0 0 18px 18px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
   transition:
     width 0.42s cubic-bezier(0.2, 0.9, 0.25, 1.08),
     height 0.42s cubic-bezier(0.2, 0.9, 0.25, 1.08),
@@ -85,9 +85,8 @@ body {
   box-sizing: border-box;
   width: 320px;
   padding: 12px 16px 14px;
-  /* The only filled surface: keeps the panel's light text readable on any wallpaper. */
-  background: rgba(0, 0, 0, 0.86);
-  border-radius: 22px;
+  /* Inside the black island: no card of its own. */
+  background: transparent;
   animation: open 0.32s ease-out;
 }
 #panel[hidden] {
@@ -265,12 +264,51 @@ li.done .tick {
 }
 .music {
   display: flex;
-  align-items: center;
+  flex-direction: column;
   gap: 8px;
+}
+.music .now {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+/* The video's thumbnail (16:9) or the song's square cover, at its own shape. */
+.music .art {
+  flex: none;
+  width: auto;
+  max-width: 96px;
+  height: 54px;
+  object-fit: cover;
+  border-radius: 8px;
+  background: #111;
 }
 .music .info {
   flex: 1;
   min-width: 0;
+}
+.music .timeline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.8;
+}
+.music .track {
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.18);
+  overflow: hidden;
+}
+.music .fill {
+  height: 100%;
+  background: #eef3ff;
+}
+.music .keys {
+  display: flex;
+  justify-content: center;
+  gap: 18px;
 }
 .music .info b,
 .music .info small {
