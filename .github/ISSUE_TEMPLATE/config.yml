@@ -4,11 +4,8 @@ contact_links:
     url: https://github.com/SidEra-Labs-HQ/sidpilot/security/advisories/new
     about: Send security concerns directly to the maintainer.
   - name: Ask a setup or usage question
-    url: https://github.com/SidEra-Labs-HQ/sidpilot/discussions/categories/q-a
-    about: Find an answer or ask the community for help.
-  - name: Suggest a translation correction
-    url: https://github.com/SidEra-Labs-HQ/sidpilot/discussions/176
-    about: Share a clearer phrase in your own language or volunteer to review a guide.
+    url: https://github.com/SidEra-Labs-HQ/sidpilot/issues?q=is%3Aissue
+    about: Search existing issues first, then open one with your OS and the steps you tried.
   - name: Roadmap and testing opportunities
     url: https://github.com/SidEra-Labs-HQ/sidpilot/blob/main/ROADMAP.md
     about: Find current priorities and an existing issue to help with.

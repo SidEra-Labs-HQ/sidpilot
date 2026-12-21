@@ -4,7 +4,7 @@ If a click lands a few pixels off on your display or SidPilot cuts you off mid-s
 
 ## Find work and coordinate
 
-Check the [roadmap](ROADMAP.md), [issues](https://github.com/SidEra-Labs-HQ/sidpilot/issues) and [open PRs](https://github.com/SidEra-Labs-HQ/sidpilot/pulls) first. A reproduction, test or review on a second desktop is a contribution. If work is underway, offer a specific test on that thread. For a new feature or a large change, agree on scope with the [maintainer](GOVERNANCE.md) before building it. Small fixes and documentation changes can go straight to a PR.
+Check the [roadmap](ROADMAP.md), [issues](https://github.com/SidEra-Labs-HQ/sidpilot/issues) and [open PRs](https://github.com/SidEra-Labs-HQ/sidpilot/pulls) first. A reproduction, test or review on a second desktop is a contribution. If work is underway, offer a specific test on that thread. For a new feature or a large change, agree on scope with the maintainer before building it. Small fixes and documentation changes can go straight to a PR.
 
 Use [private reporting](SECURITY.md) for vulnerabilities. If a coding assistant helps, have it read [AGENTS.md](AGENTS.md). Review every line yourself and be ready to explain the change. The same safety and testing requirements apply to all contributions.
 

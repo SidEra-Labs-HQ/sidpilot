@@ -220,6 +220,14 @@ Grade it on 50 everyday requests with `node scripts/eval-daily.js --small` (add 
 | `npm run cli -- "request"` | Run a text request from the [command line](docs/cli.md). |
 | `npm run dist` | Build installers for your platform. |
 
+On Windows, `npm run dist -- --win nsis zip --x64 --publish never` makes `dist\SidPilot-<version>-win-x64-Setup.exe` (a per-user install, no admin rights) and a portable ZIP. The packages aren't code-signed, so SmartScreen may warn the first time. If the Setup step stops with `unterminated string` from `makensis.cmd`, the NSIS wrapper script split an argument; point electron-builder at the NSIS program itself and build again:
+
+```powershell
+$env:ELECTRON_BUILDER_NSIS_DIR = "$env:LOCALAPPDATA\electron-builder\Cache\nsis@1.2.1\nsis-bundle-3.12-wfwns\windows"
+```
+
+The folder name ends in a random suffix; use the one in your cache.
+
 ## License
 
 MIT. See [LICENSE](LICENSE). SidPilot keeps the original Opensky copyright notice alongside SidEra Labs'.

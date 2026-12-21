@@ -23,7 +23,7 @@ For the tray icon, your desktop needs a status notifier host. To save an API key
 
 ## 2. Install SidPilot
 
-Download the Linux x64 AppImage or tar.gz archive and `SHA256SUMS` from [SidPilot 0.8.0](https://github.com/SidEra-Labs-HQ/sidpilot/releases/tag/v0.8.0). From your downloads folder, verify the file you downloaded.
+There are no Linux packages on the [releases page](https://github.com/SidEra-Labs-HQ/sidpilot/releases) yet; build from source as in the [README](../README.md#quick-start), or with `npm run dist:linux`. When a release has a Linux x64 AppImage or tar.gz archive and `SHA256SUMS`, verify the file you downloaded from your downloads folder.
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS
