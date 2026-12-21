@@ -77,6 +77,7 @@ class ChatCompletions {
     this.request = request;
     this.history = [];
     this.rate = this.constructor.rate;
+    this.memories = Array.isArray(callbacks.memories) ? callbacks.memories : [];
     this.speech = new Speech(
       () => {
         this.interrupt();
@@ -157,7 +158,11 @@ class ChatCompletions {
             instructions +
             (this.system ? "\n" + this.system : "") +
             "\n" +
-            this.preferences,
+            this.preferences +
+            (this.memories?.length
+              ? "\n\nUser memories to keep in mind:\n" +
+                this.memories.map((m) => "- " + m).join("\n")
+              : ""),
         },
         ...this.history,
       ];

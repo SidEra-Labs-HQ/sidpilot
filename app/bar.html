@@ -371,6 +371,39 @@
             While working, SidPilot moves to the tray. Use the shortcut to bring
             it back, or choose Stop from the tray.
           </p>
+          <label class="row" id="memoriesRow"
+            >Remember facts about me<input
+              type="checkbox"
+              id="memoriesEnabled"
+              aria-describedby="memoriesHint"
+          /></label>
+          <p id="memoriesHint">
+            Memories like “my editor is VS Code” are stored locally and added to
+            the model prompt. With a cloud connection they are only sent if
+            “Share memories with cloud” is on. Never store keys or card numbers.
+          </p>
+          <label class="row" id="memoriesShareRow" hidden
+            >Share memories with cloud<input
+              type="checkbox"
+              id="memoriesShare"
+              aria-describedby="memoriesShareHint"
+          /></label>
+          <p id="memoriesShareHint" hidden>
+            Your memories are sent to your cloud provider along with your
+            requests. Only turn this on if you trust the provider.
+          </p>
+          <div id="memoriesList" hidden>
+            <label>Saved memories</label>
+            <ul id="memoriesItems"></ul>
+            <div class="row">
+              <input
+                id="memoryText"
+                placeholder="e.g. my editor is VS Code"
+                autocomplete="off"
+              />
+              <button type="button" id="memoryAdd">Add</button>
+            </div>
+          </div>
           <div class="preferenceTools">
             <details>
               <summary>Local commands & shortcuts</summary>

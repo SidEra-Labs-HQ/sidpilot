@@ -61,6 +61,14 @@ const {
   endpoint,
   WhisperUnavailable,
 } = require("./local-services");
+const {
+  load: loadMemories,
+  save: saveMemories,
+  add: addMemory,
+  edit: editMemory,
+  remove: removeMemory,
+  toggle: toggleMemory,
+} = require("./memories");
 const { Subscription, Server } = require("./codex");
 const { OpenRouter, catalog } = require("./openrouter");
 const { TrustedRouter, trustedRouterModels } = require("./trustedrouter");
@@ -386,6 +394,8 @@ function settings() {
     startedAtLogin,
     autoListen: !!config.autoListen,
     localVoice: !!config.localVoice,
+    memories: loadMemories(app.getPath("userData")),
+    shareMemories: config.shareMemories === true,
     onboarded: onboarded(config, localModelsOnly),
     platform: process.platform,
     hypr: !!driver.hypr,
@@ -1105,6 +1115,12 @@ function connect() {
     preferences: [languageInstructions(config.language), config.preferences]
       .filter(Boolean)
       .join("\n"),
+    // Local-only: memories are always added to the prompt. With a cloud
+    // provider they are only added when the user enabled shareMemories.
+    memories:
+      localModelsOnly || config.shareMemories === true
+        ? loadMemories(app.getPath("userData")).memories.map((m) => m.text)
+        : [],
     cancel,
     shortcuts,
     workflow: (text) =>
@@ -1275,6 +1291,8 @@ setupHandler("getKey", (_, id) => {
 });
 setupHandler("save", (_, prefs) => {
   const next = saveConfig(config, prefs, safeStorage, providerEnv);
+  if (typeof prefs.shareMemories === "boolean")
+    next.shareMemories = prefs.shareMemories;
   if (prefs.provider === "openrouter") {
     const entry = routerList?.find((m) => m.id === prefs.model);
     next.routerAudio = entry?.audio ?? prefs.model === defaults.openrouter;
@@ -1284,6 +1302,27 @@ setupHandler("save", (_, prefs) => {
   config = next;
   stop();
   return settings();
+});
+setupHandler("memoriesList", () => loadMemories(app.getPath("userData")));
+setupHandler("memoriesAdd", (_, text) => {
+  const memory = addMemory(app.getPath("userData"), text);
+  stop();
+  return memory;
+});
+setupHandler("memoriesEdit", (_, { id, text }) => {
+  const memory = editMemory(app.getPath("userData"), id, text);
+  stop();
+  return memory;
+});
+setupHandler("memoriesDelete", (_, id) => {
+  removeMemory(app.getPath("userData"), id);
+  stop();
+  return null;
+});
+setupHandler("memoriesToggle", (_, enabled) => {
+  const on = toggleMemory(app.getPath("userData"), enabled);
+  stop();
+  return { enabled: on };
 });
 ipcMain.on("resize", (event, height, settings) => {
   if (
@@ -1555,19 +1594,24 @@ async function uiaNamedClick(input, language) {
   if (!match) return null;
   const name = match[1].trim();
   if (!name) return null;
-  const items = await guard.map();
-  if (guard.signal.aborted) return null;
-  const item = findLabel(items, { label: name });
-  if (!item) return null;
-  await guard.select(item);
-  if (guard.signal.aborted) return null;
-  const result = await act([{ action: "click", x: item.x, y: item.y }]);
-  return result || tr("Done");
+  try {
+    const items = await guard.map();
+    if (guard.signal.aborted) return null;
+    const item = findLabel(items, { label: name });
+    if (!item) return null;
+    await guard.select(item);
+    if (guard.signal.aborted) return null;
+    const result = await act([{ action: "click", x: item.x, y: item.y }]);
+    return result || tr("Done");
+  } catch {
+    return null;
+  }
 }
 // SIDPILOT_DEBUG=1 prints each command's route and result to stderr.
-function debugLog(...a) {
-  if (process.env.SIDPILOT_DEBUG === "1") console.error("[command]", ...a);
-}
+const debugLog =
+  process.env.SIDPILOT_DEBUG === "1"
+    ? (...a) => console.error("[command]", ...a)
+    : () => {};
 async function runCommand(event, input) {
   if (typeof input !== "string" || !input.trim()) return;
   debugLog("input:", JSON.stringify(input));

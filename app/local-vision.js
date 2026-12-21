@@ -203,17 +203,6 @@ class LocalVision {
           return;
         }
       }
-      // Windows UI Automation fast path: click a named control directly
-      // without sending a screenshot to the vision model. Review still
-      // applies through the normal act path.
-      if (!audio && this.namedControl) {
-        const fast = await this.namedControl(text);
-        if (fast) {
-          const result = await this.act(validate([fast]), true);
-          if (!signal.aborted) this.done(result || "Done · " + text);
-          return;
-        }
-      }
       if (audio && this.point && (await this.point(text))) {
         if (!signal.aborted) this.done("Marked");
         return;
@@ -237,7 +226,11 @@ class LocalVision {
                     ? "Follow this schema: " + JSON.stringify(format)
                     : "") +
                   " Preferences: " +
-                  this.preferences,
+                  this.preferences +
+                  (this.memories?.length
+                    ? "\n\nUser memories to keep in mind:\n" +
+                      this.memories.map((m) => "- " + m).join("\n")
+                    : ""),
               },
               ...this.history,
             ]);

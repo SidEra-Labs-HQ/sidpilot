@@ -182,9 +182,85 @@ function tabs(name) {
   warning();
   buttons();
   if (page === "Permissions") refreshPermissions();
+  if (page === "Options") renderMemories();
 }
 for (const tab of ["Connection", "Permissions", "Options"])
   $("tab" + tab).onclick = () => tabs(tab);
+
+async function renderMemories() {
+  const data = await sky.invoke("memoriesList");
+  const enabled = data && data.enabled;
+  const memories = data && data.memories ? data.memories : [];
+  $("memoriesEnabled").checked = !!enabled;
+  $("memoriesShare").checked = !!prefs.shareMemories;
+  $("memoriesRow").hidden = false;
+  $("memoriesShareRow").hidden = !enabled;
+  $("memoriesList").hidden = !enabled;
+  const list = $("memoriesItems");
+  list.replaceChildren();
+  for (const m of memories) {
+    const li = document.createElement("li");
+    li.style.display = "flex";
+    li.style.alignItems = "center";
+    li.style.gap = "8px";
+    li.style.marginBottom = "6px";
+    const text = document.createElement("span");
+    text.textContent = m.text;
+    text.style.flex = "1";
+    text.style.overflow = "hidden";
+    text.style.textOverflow = "ellipsis";
+    text.style.whiteSpace = "nowrap";
+    const editBtn = document.createElement("button");
+    editBtn.textContent = "Edit";
+    editBtn.type = "button";
+    editBtn.onclick = () => editMemory(m.id, m.text);
+    const delBtn = document.createElement("button");
+    delBtn.textContent = "Delete";
+    delBtn.type = "button";
+    delBtn.onclick = () => deleteMemory(m.id);
+    li.append(text, editBtn, delBtn);
+    list.append(li);
+  }
+  const input = $("memoryText");
+  input.value = "";
+  const addBtn = $("memoryAdd");
+  addBtn.onclick = async () => {
+    const text = input.value.trim();
+    if (!text) return;
+    try {
+      await sky.invoke("memoriesAdd", text);
+      input.value = "";
+      renderMemories();
+    } catch (e) {
+      warning(tr(message(e)));
+    }
+  };
+  input.onkeypress = (e) => {
+    if (e.key === "Enter") addBtn.click();
+  };
+}
+
+async function editMemory(id, current) {
+  const text = prompt(tr("Edit memory"), current);
+  if (text === null || text.trim() === current.trim()) return;
+  try {
+    await sky.invoke("memoriesEdit", { id, text: text.trim() });
+    renderMemories();
+  } catch (e) {
+    warning(tr(message(e)));
+  }
+}
+
+async function deleteMemory(id) {
+  if (!confirm(tr("Delete this memory?"))) return;
+  try {
+    await sky.invoke("memoriesDelete", id);
+    renderMemories();
+  } catch (e) {
+    warning(tr(message(e)));
+  }
+}
+
 function capabilities() {
   const tiers =
     selected() === "chatgpt" && choices.find((m) => m.id === modelId())?.tiers;
@@ -724,6 +800,8 @@ async function openSettings(saved, reconnect = false) {
   $("slow").checked = prefs.slow;
   $("reviewMode").value = prefs.reviewMode;
   $("autoListen").checked = prefs.autoListen;
+  $("memoriesEnabled").checked = !!prefs.memories?.enabled;
+  $("memoriesShare").checked = !!prefs.shareMemories;
   tabs("Connection");
   resizeBar();
   await loadProvider(false, first || reconnect);
@@ -794,6 +872,7 @@ async function save(listen) {
       slow: $("slow").checked,
       reviewMode: requestedReview,
       shareControls: !$("controlOptions").hidden && $("shareControls").checked,
+      shareMemories: !$("memoriesRow").hidden && $("memoriesEnabled").checked,
       autoListen: canSpeak() && $("autoListen").checked && (!first || start),
     });
     applyLanguage(prefs);
