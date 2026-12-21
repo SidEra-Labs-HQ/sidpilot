@@ -40,6 +40,17 @@ SidPilot can click and type in apps with your desktop permissions. A model can m
 | TrustedRouter API | SidPilot uses TrustedRouter’s public model catalog without credentials. For model requests, TrustedRouter and the model provider receive your prompt or transcript, custom instructions, recent conversation, tool results and current screenshots. Whisper transcribes microphone audio on this computer. Exact built-in commands bypass the gateway. |
 | Gemini Live · Google AI Studio | Google receives your microphone audio and updates from your primary screen throughout a listening session. |
 | Gemini Live · OpenRouter | OpenRouter and Google receive the same kinds of audio and screen updates. |
+| MCP client (local stdio) | The MCP server process you configure receives tool call arguments and returns tool results. Tool results may include text or data from the server. The server runs on this computer over stdio; nothing is sent over the network unless the server itself does so. Every tool call goes through review unless you mark that tool as safe. Never pass API keys in tool arguments or logs. |
+
+### MCP client
+
+Only connect to an MCP server you trust to run on your computer and act on your desktop. MCP servers are local stdio processes you configure in Settings with a command and arguments. Their tools become available to the screen agent and the assistant.
+
+**Permissions:** Every MCP tool call requires approval unless you explicitly mark that tool as safe in Settings. Marking a tool as safe waives review for all future calls to that tool—only mark tools whose behavior you fully trust.
+
+**Secrets:** Never pass API keys, passwords, or other credentials in MCP tool arguments or logs. SidPilot scans arguments for secrets and refuses to send them.
+
+**Data:** Tool results are returned to the model and may include data from the MCP server. Treat the MCP server as a recipient of anything you send to it, and treat tool results as data the model can see.
 
 ### Custom gateways
 

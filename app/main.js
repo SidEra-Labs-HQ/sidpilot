@@ -72,6 +72,7 @@ const {
 const { Dictation } = require("./dictation");
 const { VoiceEdit } = require("./voice-edit");
 const { tts } = require("./tts");
+const { makeMCP } = require("./mcp");
 const { Subscription, Server } = require("./codex");
 const { OpenRouter, catalog } = require("./openrouter");
 const { TrustedRouter, trustedRouterModels } = require("./trustedrouter");
@@ -219,6 +220,7 @@ let smallServer = null;
 let visionServer = null;
 let dictation = null;
 let voiceEdit = null;
+let mcp = null;
 // With the island, the bar is a hidden worker shown only for settings.
 let settingsOpen = false;
 const ui = (name, data) =>
@@ -403,6 +405,7 @@ function settings() {
     dictationHotkey: config.dictationHotkey || "",
     dictationVocabulary: config.dictationVocabulary || {},
     spokenReplies: config.spokenReplies === true,
+    mcpServers: config.mcpServers || [],
     memories: loadMemories(app.getPath("userData")),
     shareMemories: config.shareMemories === true,
     onboarded: onboarded(config, localModelsOnly),
@@ -1318,6 +1321,7 @@ setupHandler("save", (_, prefs) => {
     next.dictationVocabulary = prefs.dictationVocabulary;
   if (typeof prefs.spokenReplies === "boolean")
     next.spokenReplies = prefs.spokenReplies;
+  if (Array.isArray(prefs.mcpServers)) next.mcpServers = prefs.mcpServers;
   if (prefs.provider === "openrouter") {
     const entry = routerList?.find((m) => m.id === prefs.model);
     next.routerAudio = entry?.audio ?? prefs.model === defaults.openrouter;
@@ -1364,6 +1368,23 @@ setupHandler("voiceEditApprove", async () => {
 setupHandler("voiceEditCancel", () => {
   if (voiceEdit) voiceEdit.cancel();
   return null;
+});
+setupHandler("mcpList", async () => {
+  if (!mcp) return [];
+  return mcp.list();
+});
+setupHandler("mcpConfigure", async (_, servers) => {
+  if (!mcp) throw Error("MCP client is not available.");
+  mcp.configure(servers);
+  return null;
+});
+setupHandler("mcpMarkSafe", async (_, { server, tool, safe }) => {
+  if (!mcp) throw Error("MCP client is not available.");
+  return mcp.markSafe(server, tool, safe === true);
+});
+setupHandler("mcpCall", async (_, { server, tool, args }) => {
+  if (!mcp) throw Error("MCP client is not available.");
+  return mcp.call(server, tool, args);
 });
 ipcMain.on("resize", (event, height, settings) => {
   if (
@@ -2117,6 +2138,9 @@ else
         },
       });
     }
+    // MCP client: local stdio servers whose tools are available to the screen
+    // agent and assistant. Every tool call goes through review unless safe.
+    mcp = makeMCP(app.getPath("userData"));
     // Dictation mode: a separate configurable hotkey records speech and types
     // the cleaned-up transcript into the focused field. Windows only.
     if (process.platform === "win32" && config.dictationEnabled) {

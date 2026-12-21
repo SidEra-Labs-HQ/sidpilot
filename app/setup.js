@@ -267,6 +267,61 @@ async function renderMemories() {
   // Spoken replies UI
   $("spokenReplies").checked = !!prefs.spokenReplies;
   $("spokenRepliesRow").hidden = false;
+
+  // MCP servers UI
+  $("mcpRow").hidden = false;
+  window.__mcpServers = prefs.mcpServers || [];
+  const list = $("mcpList");
+  list.replaceChildren();
+  for (const s of window.__mcpServers) {
+    const div = document.createElement("div");
+    div.style.display = "flex";
+    div.style.alignItems = "center";
+    div.style.gap = "8px";
+    div.style.marginBottom = "4px";
+    div.textContent = `${s.name}: ${s.command} ${(s.args || []).join(" ")}`;
+    const btn = document.createElement("button");
+    btn.textContent = "Remove";
+    btn.type = "button";
+    btn.onclick = () => removeMCPServer(s.name);
+    div.append(btn);
+    list.append(div);
+  }
+  $("mcpAdd").onclick = async () => {
+    const name = $("mcpName").value.trim();
+    const command = $("mcpCommand").value.trim();
+    let args = [];
+    try {
+      args = JSON.parse($("mcpArgs").value.trim() || "[]");
+    } catch {
+      warning(tr("Invalid JSON for MCP args."));
+      return;
+    }
+    if (!name || !command) return;
+    window.__mcpServers = [...window.__mcpServers, { name, command, args }];
+    try {
+      await sky.invoke("mcpConfigure", window.__mcpServers);
+      $("mcpName").value = "";
+      $("mcpCommand").value = "";
+      $("mcpArgs").value = "";
+      renderMemories();
+    } catch (e) {
+      warning(tr(message(e)));
+    }
+  };
+}
+
+async function removeMCPServer(name) {
+  if (!confirm(tr("Remove this MCP server?"))) return;
+  window.__mcpServers = (window.__mcpServers || []).filter(
+    (s) => s.name !== name,
+  );
+  try {
+    await sky.invoke("mcpConfigure", window.__mcpServers);
+    renderMemories();
+  } catch (e) {
+    warning(tr(message(e)));
+  }
 }
 
 async function editMemory(id, current) {
@@ -914,6 +969,7 @@ async function save(listen) {
       })(),
       spokenReplies:
         !$("spokenRepliesRow").hidden && $("spokenReplies").checked,
+      mcpServers: window.__mcpServers || prefs.mcpServers || [],
       autoListen: canSpeak() && $("autoListen").checked && (!first || start),
     });
     applyLanguage(prefs);

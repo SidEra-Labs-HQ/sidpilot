@@ -446,6 +446,18 @@
             Reads short answers out loud with Windows' built-in speech. Stop
             with Esc or push-to-talk. Off by default.
           </p>
+          <label class="row" id="mcpRow">MCP servers</label>
+          <div id="mcpList" class="mcp-server"></div>
+          <div class="row">
+            <input id="mcpName" placeholder="Server name" autocomplete="off" />
+            <input id="mcpCommand" placeholder="Command" autocomplete="off" />
+            <input id="mcpArgs" placeholder="Args (JSON)" autocomplete="off" />
+            <button type="button" id="mcpAdd">Add</button>
+          </div>
+          <p id="mcpHint">
+            Local stdio MCP servers. Every tool call goes through review unless
+            you mark that tool as safe. Never pass API keys in arguments.
+          </p>
           <div class="preferenceTools">
             <details>
               <summary>Local commands & shortcuts</summary>
