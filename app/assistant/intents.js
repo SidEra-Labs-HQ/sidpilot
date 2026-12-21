@@ -551,6 +551,18 @@ function parseOne(input, { catalog, now = Date.now() } = {}) {
     m[1].split(" ").length >= 2
   )
     return { intent: "research", topic: m[1].replace(/^the\s+/, "") };
+  // "analyze the pdf completely and then summarize it", "summarize this
+  // page": read the document in front and summarize it.
+  if (
+    (m =
+      /^(?:(?:can|could|would) you\s+|please\s+)?(?:analy[sz]e|read|go through|review|summari[sz]e|sum up|give me (?:a )?summary of|tl;?dr)\s+(?:(?:the|this|that|my|current|open)\s+)*(pdf|document|doc|page|article|paper|file|report|screen|window)\b(.*)$/.exec(
+        text,
+      )) &&
+    /^(?:\s*(?:completely|fully|in full|in detail|for me|please|on (?:my|the) screen|(?:and|then|and then)\s+(?:summari[sz]e|sum up|explain)(?: it| that)?(?: for me)?))*[\s?.!]*$/.test(
+      m[2],
+    )
+  )
+    return { intent: "summarize.screen", what: m[1] };
   // "search for best budget laptops and open the first result"
   if (
     ((m =
@@ -936,6 +948,19 @@ function searchInSite(raw) {
       );
     if (repos)
       return { intent: "search", query: repos[1], engine: "github repos" };
+    // "open amazon and find X": open the site, then the screen agent clicks
+    // its search box and types, the way a person would. The other forms
+    // ("search amazon for X", "find X on amazon") go straight to results.
+    const [label, searchAt] = siteSearch[key] || [];
+    if (i === 0 && searchAt && key !== "github") {
+      const home = new URL(searchAt).origin + "/";
+      return {
+        intent: "open.site",
+        name: key,
+        url: home,
+        rest: `On ${label}, click the search box at the top of the page, type ${query} and press Enter. Stop when the results show.`,
+      };
+    }
     return { intent: "search", query, engine: key };
   }
   return null;

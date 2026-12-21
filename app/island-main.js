@@ -10,6 +10,7 @@ const { findVideo } = require("./assistant/youtube");
 const { Brain } = require("./assistant/brain");
 const { Assistant } = require("./assistant");
 const { Researcher, localAsk } = require("./assistant/research");
+const { summarize, readers } = require("./assistant/summarize");
 const { nowPlaying } = require("./assistant/now-playing");
 const { startSearch } = require("./start-search");
 const windowControl = require("./window-control");
@@ -115,8 +116,9 @@ function start({
         });
   readStartApps();
   const widgets = new Widgets({ file: path.join(userData, "island.json") });
+  const ask = localAsk({ baseUrl, model });
   const researcher = new Researcher({
-    ask: localAsk({ baseUrl, model }),
+    ask,
     pages: 4,
   });
   const actions = new Actions({
@@ -204,6 +206,82 @@ function start({
       return file;
     },
     research: (topic, options) => researcher.run(topic, options),
+    // The text of the document in front: select all and copy, only in a
+    // browser, PDF reader or document editor, checked before each key. The
+    // clipboard is put back afterwards.
+    readScreen:
+      process.platform === "win32" && driver.press
+        ? async ({ signal } = {}) => {
+            const { clipboard } = electron;
+            const front = () =>
+              path.basename(windowControl.frontProgram() || "").toLowerCase();
+            // Typed in SidPilot's bar, the document gets focus back a moment
+            // after the bar closes.
+            let exe = front();
+            for (let i = 0; i < 10 && !readers.has(exe); i++) {
+              if (signal?.aborted) throw Error("Stopped.");
+              await new Promise((r) => setTimeout(r, 200));
+              exe = front();
+            }
+            if (!readers.has(exe))
+              throw Error(
+                "Bring the PDF, page or document to the front first.",
+              );
+            const check = () => {
+              if (signal?.aborted) throw Error("Stopped.");
+              if (front() !== exe)
+                throw Error("The window changed. Nothing more was pressed.");
+            };
+            const image = clipboard
+              .availableFormats()
+              .some((f) => f.startsWith("image/"))
+              ? clipboard.readImage()
+              : null;
+            const before = clipboard.readText();
+            const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+            let text = "";
+            try {
+              clipboard.clear();
+              check();
+              driver.press("primary+a");
+              await pause(200);
+              check();
+              driver.press("primary+c");
+              for (let i = 0; i < 20 && !text; i++) {
+                await pause(150);
+                text = clipboard.readText();
+              }
+            } finally {
+              if (image && !image.isEmpty()) clipboard.writeImage(image);
+              else if (before) clipboard.writeText(before);
+              else clipboard.clear();
+            }
+            return text;
+          }
+        : null,
+    summarize: (text, options) => summarize(text, { ask, ...options }),
+    // A long summary as a text file in Documents\SidPilot, opened in
+    // Notepad (one file argument, no shell).
+    showNotes:
+      process.platform === "win32"
+        ? async (text) => {
+            const dir = path.join(app.getPath("documents"), "SidPilot");
+            mkdirSync(dir, { recursive: true });
+            const stamp = new Date()
+              .toISOString()
+              .replace(/[:T]/g, "-")
+              .replace(/\..+$/, "");
+            const file = path.join(dir, `Summary ${stamp}.txt`);
+            writeFileSync(file, text.replace(/\r?\n/g, "\r\n"), "utf8");
+            const notepad = path.join(
+              process.env.SystemRoot || "C:\\Windows",
+              "System32",
+              "notepad.exe",
+            );
+            await launchExe(notepad, [file]);
+            return file;
+          }
+        : null,
     firstResult: async (query, { signal } = {}) =>
       (
         await researcher.links(query, signal ?? new AbortController().signal)

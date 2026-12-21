@@ -74,10 +74,12 @@ test("window commands are understood; a model can't close windows", async () => 
 
 test("searching inside a site opens that site's own search", () => {
   const p = (t) => parse(t, { catalog: new Catalog() });
+  // "go to X and find Y" opens the site; the screen agent types the search.
   assert.deepEqual(p("go to walmart and find an alienware laptop"), {
-    intent: "search",
-    query: "alienware laptop",
-    engine: "walmart",
+    intent: "open.site",
+    name: "walmart",
+    url: "https://www.walmart.com/",
+    rest: "On Walmart, click the search box at the top of the page, type alienware laptop and press Enter. Stop when the results show.",
   });
   assert.equal(p("find a ps5 on ebay").engine, "ebay");
   assert.equal(p("search amazon for usb c charger").engine, "amazon");

@@ -175,7 +175,7 @@ const negatives = [
   "skip this ad",
   "select all the text and copy it",
   "turn up the brightness on this page",
-  "summarize this page",
+  // ("summarize this page" now reads the document in front: summarize.js)
   "learn about this page and give me a summary",
   "play this video",
   "play the video on youtube that is open",

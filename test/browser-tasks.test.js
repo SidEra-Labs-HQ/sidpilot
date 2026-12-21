@@ -356,3 +356,58 @@ test("search and open the first result, by itself", async () => {
   );
   assert.equal(opened.length, 1);
 });
+
+test("summarizes the document in front, long ones in Notepad", async () => {
+  for (const text of [
+    "analyze the pdf completely and then summarize it",
+    "Can you summarize this page?",
+    "summarize my screen",
+  ])
+    assert.equal(p(text)?.intent, "summarize.screen", text);
+  assert.equal(p("summarize the meeting notes from yesterday"), null);
+  const { summarize, parts } = require("../app/assistant/summarize");
+  const asked = [];
+  const ask = async (system, user) => {
+    asked.push(system.slice(0, 5));
+    return system.startsWith("Write a clear") ? "Overview. - point" : "- note";
+  };
+  const long = ("A sentence about the topic. ".repeat(200) + "\n\n").repeat(6);
+  assert.ok(parts(long, 6000).every((x) => x.length <= 6000));
+  const r = await summarize(long, { ask, most: 3 });
+  assert.equal(r.partsRead, 3);
+  assert.ok(r.partsTotal > 3);
+  assert.deepEqual(asked, ["Write", "Write", "Write", "Write"]);
+  const shown = [];
+  const make = (text) =>
+    new Actions({
+      widgets: new Widgets({ now: () => now }),
+      now: () => now,
+      readScreen: async () => text,
+      summarize: (t, o) => summarize(t, { ask, ...o }),
+      showNotes: async (s) => (shown.push(s), "C:\\docs\\Summary.txt"),
+    });
+  const shortMsg = await make("Short doc. ".repeat(20)).run({
+    intent: "summarize.screen",
+    what: "pdf",
+  });
+  assert.match(shortMsg, /Overview/);
+  assert.equal(shown.length, 0);
+  const longMsg = await make(long).run({
+    intent: "summarize.screen",
+    what: "pdf",
+  });
+  assert.match(longMsg, /Notepad/);
+  assert.equal(shown.length, 1);
+  await assert.rejects(
+    make("").run({ intent: "summarize.screen", what: "pdf" }),
+    /Couldn't read/,
+  );
+});
+
+test("'open amazon and find X' opens Amazon and leaves typing to the agent", () => {
+  const r = p("open amazon and find a google pixel watch");
+  assert.equal(r.intent, "open.site");
+  assert.equal(r.url, "https://www.amazon.com/");
+  assert.match(r.rest, /search box.*type google pixel watch.*Enter/);
+  assert.equal(p("search amazon for usb c cables")?.intent, "search");
+});

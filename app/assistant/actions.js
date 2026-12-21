@@ -116,6 +116,9 @@ class Actions {
     pressVk,
     research,
     firstResult = null,
+    readScreen = null,
+    summarize = null,
+    showNotes = null,
     findVideo,
     startSearch = null,
     openAppId = null,
@@ -145,6 +148,9 @@ class Actions {
       pressVk,
       research,
       firstResult,
+      readScreen,
+      summarize,
+      showNotes,
       findVideo,
       fileRoots,
       now,
@@ -464,6 +470,32 @@ class Actions {
         w.say(
           `Found ${hits[0].name}${hits.length > 1 ? ` (+${hits.length - 1} more)` : ""}`,
         );
+        return w.message;
+      }
+      case "summarize.screen": {
+        if (!this.readScreen || !this.summarize)
+          throw Error("Summaries need Windows and a local model.");
+        w.say("Reading the " + intent.what + "…");
+        const text = await this.readScreen({ signal });
+        if (String(text || "").trim().length < 40)
+          throw Error(
+            "Couldn't read any text there. Click inside the document and ask again.",
+          );
+        signal?.throwIfAborted?.();
+        const result = await this.summarize(text, {
+          signal,
+          progress: (t) => w.say(t),
+        });
+        const note =
+          result.partsRead < result.partsTotal
+            ? `\n\n(Read the first ${result.partsRead} of ${result.partsTotal} parts.)`
+            : "";
+        const summary = String(result.summary || "").trim() + note;
+        // A long document or summary opens in Notepad, where it fits.
+        if (this.showNotes && (text.length > 12000 || summary.length > 900)) {
+          const file = await this.showNotes(summary);
+          w.say("Summary opened in Notepad · " + path.basename(file));
+        } else w.say(summary);
         return w.message;
       }
       case "search.open": {
