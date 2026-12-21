@@ -232,4 +232,29 @@ async function workflow(text, options) {
   return replay(bind(compile(workflows[name]), argument, single), options);
 }
 
-module.exports = { isWorkflow, managesWorkflows, workflow };
+const workflowFile = (directory) => path.join(directory, "workflows.json");
+// Save a workflow from SidPilot itself ("remember how you did that"). The
+// lines are checked exactly like a typed "save workflow".
+function saveWorkflow(file, name, lines) {
+  const workflows = fs.existsSync(file)
+    ? json(fs.readFileSync(file, "utf8"))
+    : {};
+  if (!workflows || typeof workflows !== "object" || Array.isArray(workflows))
+    throw Error("Check the saved workflows.");
+  if (!/^[a-z][a-z0-9-]{0,47}$/.test(name))
+    throw Error("Use a short workflow name with letters, numbers or hyphens.");
+  if (Object.hasOwn(workflows, name))
+    throw Error("A workflow called " + name + " already exists.");
+  compile(lines);
+  workflows[name] = lines;
+  save(file, workflows);
+  return name;
+}
+module.exports = {
+  isWorkflow,
+  managesWorkflows,
+  workflow,
+  workflowFile,
+  saveWorkflow,
+  compile,
+};

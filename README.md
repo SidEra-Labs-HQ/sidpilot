@@ -231,6 +231,40 @@ selection, so "find professional cameras" is still a normal request.
 "Speak short answers aloud" in Settings → Options (off by default) reads answers under 200 characters with
 Windows' built-in speech, on this PC. Esc or push-to-talk stops it.
 
+### Personalize
+
+Settings → Options has a few short settings:
+
+- **Action speed:** Deliberate (slow, visible mouse movement), Balanced or Fast. It changes how long SidPilot
+  waits after each action and how fast long text is typed. Every review and takeover check still runs.
+- **Screen:** the main screen, or the screen with the mouse. The screen is picked when a request starts and
+  stays fixed until it ends.
+- **Call it:** a name such as "Nova", so "Hey Nova, open notepad" works when typed or said with push-to-talk.
+  There is no always-on wake word; the microphone is only on while you hold the key.
+- **My commands:** short phrases for things you ask often. "good morning" can run "open gmail then open
+  calendar". The phrase is replaced with its request once, and the request goes through the usual reviews.
+
+### Remember how you did that
+
+After a screen task finishes, say "remember how you did that" or "save that as a workflow called standup".
+If every step can be replayed without the model (opening an app, a shortcut, a click on a named button, one
+typed value), SidPilot saves a [workflow](#local-commands) that runs locally with the same reviews. The typed
+value becomes `{{text}}`, so "run workflow standup with …" fills it in. Otherwise the request itself is saved
+as one of your commands. Only steps that ran are kept, in memory, until the next task.
+
+### Drag
+
+The model can drag to move a window, resize something, use a slider or select text. A drag is reviewed like
+a click, the button is always released, and moving the mouse yourself stops it at once. Drag isn't available
+from the command line or on Hyprland.
+
+### Text on screen is not an instruction
+
+Pages and documents sometimes contain text written to steer an AI ("ignore previous instructions and…").
+SidPilot leaves control labels that look like this out of what the model gets, tells the model that some were
+removed, and its instructions say to tell you rather than act on them. SidPilot never solves CAPTCHAs or "I'm
+not a robot" checks: requests to do that are refused locally, and the model is told to stop and ask you.
+
 ### MCP servers
 
 Add a local MCP server (stdio) in Settings → Options with a name, a command and its arguments as a JSON

@@ -209,6 +209,11 @@ function linux(env = process.env, exec = run) {
           button === "right" ? "3" : "1",
         ]);
     },
+    async button(down) {
+      supported();
+      if (hypr) throw Error("Drag isn’t available on Hyprland yet.");
+      await exec("xdotool", [down ? "mousedown" : "mouseup", "1"]);
+    },
     async scroll(dy) {
       supported();
       if (!dy) return;

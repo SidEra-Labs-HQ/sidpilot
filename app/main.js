@@ -118,12 +118,28 @@ const {
   watchMovement,
   alignWindowsPointer,
   typeWindowsText,
+  typingChunk,
 } = require("./input-guard");
 const { language, translate } = require("./i18n");
 let locale = "en";
 const tr = (text, values) => translate(locale, text, values);
 const { TaskQueue, queuedText, correctionText } = require("./task-queue");
 const { teachRequest, teachPrompt, teachCheck } = require("./teach");
+const { actionSpeed, speedName, settle } = require("./action-speed");
+const { pickDisplay, currentDisplay, screenChoice } = require("./displays");
+const {
+  withoutName,
+  customCommand,
+  cleanCommands,
+  cleanName,
+} = require("./personal");
+const { rememberRequest, rememberPlan } = require("./remember-task");
+const { humanCheckRequest } = require("./injection");
+const { workflowFile, saveWorkflow } = require("./workflows");
+// The steps of the screen task in progress, and of the last one that
+// finished, for "remember how you did that". Kept in memory only.
+let taskLog = [];
+let lastTask = null;
 // The running screen task, so a correction can adjust it, and whether it is
 // a teach request (drawing only, nothing clicked or typed).
 let agent = null;
@@ -238,9 +254,36 @@ const status = (text) => {
 const appFocused = () =>
   (!!bar && !bar.isDestroyed() && bar.isFocused()) || !!island?.hasFocus();
 const primary = () => screen.getPrimaryDisplay();
+// The display being seen and controlled (Settings › Screen). Picked when a
+// request starts; the primary display unless "the screen with the mouse".
+let controlId = null;
+const controlled = () =>
+  currentDisplay(controlId, screen.getAllDisplays?.() ?? [], primary());
+function chooseDisplay() {
+  if (compositor || busy || voice) return;
+  // The default: always the main screen, nothing to look up.
+  if (screenChoice(config.screen) === "primary") {
+    if (controlId === null) return;
+    controlId = null;
+    clearOverlay();
+    ui("releaseDisplay");
+    return;
+  }
+  const next = pickDisplay({
+    choice: config.screen,
+    displays: screen.getAllDisplays?.() ?? [],
+    primary: primary(),
+    cursor: screen.getCursorScreenPoint(),
+  });
+  if (next.id === controlled().id) return;
+  controlId = next.id;
+  // A capture of the old display must not be reused for the new one.
+  clearOverlay();
+  ui("releaseDisplay");
+}
 // On GNOME the person picks which display to share.
 const shared = () => {
-  if (!driver.gnome) return primary();
+  if (!driver.gnome) return controlled();
   const display = portalDisplay(screen.getAllDisplays(), driver.portal.bounds);
   if (!display) throw Error("Can't verify the display selected in GNOME.");
   return display;
@@ -255,7 +298,7 @@ const guard = new Guard({
       (mac && !systemPreferences.isTrustedAccessibilityClient(false))
     )
       return null;
-    const display = primary();
+    const display = controlled();
     if (mac) return display.bounds;
     if (linux && display.scaleFactor !== 1) return null;
     return linux
@@ -264,6 +307,7 @@ const guard = new Guard({
   },
   showLabel: mark,
   read: () => media("frame"),
+  settleLimit: () => (agent ? actionSpeed(config).settle : 0),
   approve: async (proposal) => {
     let keyboard = false;
     const allowed = await approve(proposal, tr, {
@@ -305,7 +349,7 @@ const guard = new Guard({
 });
 const numbers = new Numbers({
   guard,
-  size: () => primary().bounds,
+  size: () => controlled().bounds,
   show: (points) => mark({ action: "numbers", points }),
   hide: clearOverlay,
   click: (step) => act([step]),
@@ -395,6 +439,10 @@ function settings() {
     languages: languageCatalog(),
     preferences: config.preferences || "",
     slow: !!config.slow,
+    actionSpeed: speedName(config),
+    screen: screenChoice(config.screen),
+    assistantName: cleanName(config.assistantName),
+    customCommands: cleanCommands(config.customCommands),
     reviewMode: config.reviewMode || "all",
     shareControls: config.shareControls === true,
     pointerMode: pointerMode(config.pointerMode),
@@ -626,6 +674,9 @@ function listeningTip() {
 }
 function finish(message) {
   debugLog("result:", JSON.stringify(message));
+  if (agent && !agent.teach && taskLog.length)
+    lastTask = { request: agent.task, steps: taskLog };
+  taskLog = [];
   // Voice requests skip runCommand, so teach mode ends with its task.
   agent = null;
   teaching = false;
@@ -827,18 +878,33 @@ async function keyboardTarget(signal) {
   if (!target) throw Error(tr("Paused · The target changed. Ask again."));
   return target;
 }
+// 0–1000 model coordinates to a point on the display being controlled.
+function toScreenPoint(bounds, x, y) {
+  return {
+    x:
+      bounds.x +
+      Math.min(bounds.width - 1, Math.round((x * bounds.width) / 1000)),
+    y:
+      bounds.y +
+      Math.min(bounds.height - 1, Math.round((y * bounds.height) / 1000)),
+  };
+}
 async function execute(steps, localOnly, resolveStep) {
   // Teach mode checks the whole batch before anything runs.
   if (teaching && !localOnly && !resolveStep) {
     const refused = teachCheck(steps);
     if (refused) return refused;
   }
+  // Refuse the whole batch before any input if a step can't run here.
+  if (steps.some((s) => s.action === "drag") && !driver.button)
+    throw Error(tr("Drag isn’t available on this computer."));
   disarm();
   if (!localOnly) shortcuts.reset();
   const token = epoch;
   const { signal } = guard;
-  const bounds = compositor ? await driver.monitor() : primary().bounds;
+  const bounds = compositor ? await driver.monitor() : controlled().bounds;
   const mode = pointerMode(config.pointerMode);
+  const speed = actionSpeed(config);
   let last = await cursor(),
     result = "";
   const check = async (reviewed = false) => {
@@ -865,7 +931,7 @@ async function execute(steps, localOnly, resolveStep) {
     }
     const a = s.action;
     if (token !== epoch) throw Error("Cancelled");
-    const pointerInput = a.includes("click") || a === "scroll";
+    const pointerInput = a.includes("click") || a === "scroll" || a === "drag";
     let observed;
     if (!["label", "line", "box", "open", "record"].includes(a))
       observed = await check();
@@ -877,7 +943,7 @@ async function execute(steps, localOnly, resolveStep) {
       const x = ((last.x - bounds.x) * 1000) / bounds.width,
         y = ((last.y - bounds.y) * 1000) / bounds.height;
       if (!(x >= 0 && y >= 0 && x < 1000 && y < 1000))
-        throw Error("Pointer outside the primary display.");
+        throw Error("Pointer outside the display SidPilot is using.");
       s = { ...s, x, y };
     }
     // Bind each key step before review. An earlier click may legitimately
@@ -900,6 +966,12 @@ async function execute(steps, localOnly, resolveStep) {
       ? {}
       : await guard.before(s, check, { requireReview: !!resolveStep });
     if (token !== epoch) throw Error("Cancelled");
+    if (agent && !resolveStep && taskLog.length < 40)
+      taskLog.push({
+        action: a,
+        text: s.text,
+        name: localOnly ? null : guard.chosen,
+      });
     const verify = async () => {
       if (localOnly) return;
       if (token !== epoch) throw Error("Cancelled");
@@ -952,22 +1024,30 @@ async function execute(steps, localOnly, resolveStep) {
       continue;
     }
     if (a === "wait") {
-      await delay(400);
+      // Wait for the screen to finish changing, not a fixed time: short when
+      // it's already still, longer while something loads.
+      await delay(250);
+      try {
+        await settle({
+          read: () => media("frame"),
+          same: (x, y) => x === y || patchMatches(x, y, { action: "wait" }),
+          limit: speed.wait,
+          delay,
+          signal,
+        });
+      } catch {
+        // No readable screen: fall back to a fixed wait. Stop still wins.
+        if (token === epoch) await delay(150);
+      }
+      if (token !== epoch) throw Error("Cancelled");
       continue;
     }
     if (mac && !systemPreferences.isTrustedAccessibilityClient(false))
       throw Error("Allow Accessibility in Settings to control apps.");
     if (s.x != null && (a === "move" || pointerInput)) {
-      const p = {
-        x:
-          bounds.x +
-          Math.min(bounds.width - 1, Math.round((s.x * bounds.width) / 1000)),
-        y:
-          bounds.y +
-          Math.min(bounds.height - 1, Math.round((s.y * bounds.height) / 1000)),
-      };
+      const p = toScreenPoint(bounds, s.x, s.y);
       const start = last;
-      const frames = config.slow ? 16 : 1;
+      const frames = speed.frames;
       for (let i = 1; i <= frames; i++) {
         await check();
         last = {
@@ -979,9 +1059,10 @@ async function execute(steps, localOnly, resolveStep) {
         );
         if (frames > 1) await delay(12);
       }
-      if (a.includes("click")) await delay(15);
+      if (a.includes("click") || a === "drag") await delay(15);
       if (
         a.includes("click") ||
+        a === "drag" ||
         (a === "scroll" && process.platform === "win32")
       )
         observed = await check();
@@ -1006,6 +1087,33 @@ async function execute(steps, localOnly, resolveStep) {
         a === "right_click" ? "right" : "left",
         a === "double_click" ? 2 : 1,
       );
+    }
+    if (a === "drag") {
+      if (!localOnly) await guard.recheck(before, s);
+      await check();
+      const end = toScreenPoint(bounds, s.x2, s.y2);
+      const start = last;
+      const frames = Math.max(8, speed.frames * 2);
+      const native = (p) =>
+        mac || compositor ? p : screen.dipToScreenPoint(p);
+      await driver.button(true, native(start));
+      try {
+        for (let i = 1; i <= frames; i++) {
+          await delay(speed.dragPause);
+          // Moving the mouse yourself during a drag stops it at once.
+          await check();
+          last = {
+            x: Math.round(start.x + ((end.x - start.x) * i) / frames),
+            y: Math.round(start.y + ((end.y - start.y) * i) / frames),
+          };
+          if (driver.drag) await driver.drag(native(last));
+          else await driver.move(native(last));
+        }
+        await delay(speed.dragPause);
+      } finally {
+        // Always let go, even when stopped, so no button stays held.
+        await driver.button(false, native(last));
+      }
     }
     if (a === "scroll") {
       await check();
@@ -1050,6 +1158,7 @@ async function execute(steps, localOnly, resolveStep) {
           return delay(ms);
         },
         target,
+        typingChunk(s.text, speedName(config)),
       );
     else if (a === "type") {
       for (const chunk of linux && !driver.gnome
@@ -1060,7 +1169,7 @@ async function execute(steps, localOnly, resolveStep) {
         await delay(12);
       }
     }
-    if (!localOnly) await delay(config.slow ? 250 : 55);
+    if (!localOnly) await delay(speed.after);
     await verify();
     if (guard.unverified) break;
   }
@@ -1308,6 +1417,14 @@ setupHandler("save", (_, prefs) => {
     next.dictationVocabulary = prefs.dictationVocabulary;
   if (typeof prefs.spokenReplies === "boolean")
     next.spokenReplies = prefs.spokenReplies;
+  if (typeof prefs.actionSpeed === "string")
+    next.actionSpeed = speedName({ actionSpeed: prefs.actionSpeed });
+  if (typeof prefs.screen === "string")
+    next.screen = screenChoice(prefs.screen);
+  if (typeof prefs.assistantName === "string")
+    next.assistantName = cleanName(prefs.assistantName);
+  if (Array.isArray(prefs.customCommands))
+    next.customCommands = cleanCommands(prefs.customCommands);
 
   if (prefs.provider === "openrouter") {
     const entry = routerList?.find((m) => m.id === prefs.model);
@@ -1504,6 +1621,7 @@ ipcMain.handle("voice", async (_, automatic = false) => {
       return;
     }
   }
+  chooseDisplay();
   voice = true;
   ui("busy", false);
   tray.setToolTip(listeningTip());
@@ -1724,6 +1842,42 @@ function memoryReply({ kind, text }) {
   }
 }
 
+// "Remember how you did that": save the last finished task as a workflow
+// (replayed without the model, with the usual reviews) or a custom command.
+function rememberTask(name) {
+  const plan = rememberPlan(lastTask, name);
+  if (!plan) return tr("There’s no finished task to remember yet.");
+  try {
+    if (plan.kind === "workflow") {
+      saveWorkflow(
+        workflowFile(app.getPath("userData")),
+        plan.name,
+        plan.lines,
+      );
+      lastTask = null;
+      return plan.lines.includes("type {{text}}")
+        ? tr("Saved. Say “run workflow {name} with …” to do it again.", {
+            name: plan.name,
+          })
+        : tr("Saved. Say “run workflow {name}” to do it again.", {
+            name: plan.name,
+          });
+    }
+    const commands = cleanCommands([
+      ...(config.customCommands || []).filter(
+        (c) => c.say.toLowerCase() !== plan.say.toLowerCase(),
+      ),
+      { say: plan.say, do: plan.do },
+    ]);
+    config = { ...config, customCommands: commands };
+    fs.writeFileSync(configPath, JSON.stringify(config), { mode: 0o600 });
+    lastTask = null;
+    return tr("Saved. Say “{say}” to do it again.", { say: plan.say });
+  } catch (e) {
+    return tr(e.message);
+  }
+}
+
 // The local model for quick text jobs (dictation cleanup, voice edits, MCP
 // picks): the same one the island uses. Never a cloud provider.
 function quickModel() {
@@ -1798,6 +1952,21 @@ function setupDictation() {
 }
 async function runCommand(event, input) {
   if (typeof input !== "string" || !input.trim()) return;
+  chooseDisplay();
+  // "Hey <your name for SidPilot>, …" (Settings › Personalize).
+  input = withoutName(input, config.assistantName);
+  // Your own short commands, e.g. "good morning" → "open gmail then …".
+  const custom = !busy && customCommand(input, config.customCommands);
+  if (custom) input = custom;
+  // While a task runs this is a correction; the model's rules refuse it.
+  if (!busy && humanCheckRequest(input))
+    return finish(
+      tr(
+        "SidPilot doesn’t solve CAPTCHAs or human checks. Please do that part yourself.",
+      ),
+    );
+  const remember = !busy && rememberRequest(input);
+  if (remember) return finish(rememberTask(remember.name));
   debugLog("input:", JSON.stringify(input));
   // "Then ..." while a task runs waits its turn instead of replacing it.
   const later = busy ? queuedText(input) : null;
@@ -1998,6 +2167,7 @@ async function runCommand(event, input) {
       }
       const client = connect();
       agent = { client, task: direct?.task ?? input, teach: teaching };
+      if (!fix) taskLog = [];
       const request = client.ask(input);
       // Realtime starts its own epoch synchronously inside ask().
       const requestEpoch = epoch;
@@ -2129,7 +2299,7 @@ else
             return callback(source ? { video: source } : {});
           }
           const video =
-            sources.find((s) => s.display_id === String(primary().id)) ||
+            sources.find((s) => s.display_id === String(controlled().id)) ||
             (sources.length === 1 ? sources[0] : null);
           callback(video ? { video } : {});
         } catch {

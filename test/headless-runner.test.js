@@ -75,6 +75,18 @@ test("the whole batch is checked before any input", async () => {
   }
 });
 
+test("drag is refused from the command line before any input", async () => {
+  const d = desk();
+  await assert.rejects(
+    runner(d).act([
+      { action: "click", x: 10, y: 10 },
+      { action: "drag", x: 10, y: 10, x2: 500, y2: 500 },
+    ]),
+    /Drag isn.t available/,
+  );
+  assert.deepEqual(d.log, []);
+});
+
 test("a user moving the pointer pauses before the click", async () => {
   const d = desk();
   d.state.drift = (p, reads) => (reads > 2 ? { x: p.x + 40, y: p.y } : p);

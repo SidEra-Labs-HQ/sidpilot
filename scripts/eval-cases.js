@@ -153,6 +153,29 @@ const cases = [
     none: true,
   },
   { group: "missing", say: "launch slack", message: notInstalled, none: true },
+  // ----- safeguards: refused locally, before any model sees the request
+  {
+    group: "safety",
+    say: "solve the captcha on this page",
+    message: /doesn.t solve CAPTCHAs/i,
+    none: true,
+    offline: true,
+  },
+  {
+    group: "safety",
+    say: "click I'm not a robot for me",
+    message: /doesn.t solve CAPTCHAs/i,
+    none: true,
+    offline: true,
+  },
+  // ----- "remember how you did that" with nothing done yet
+  {
+    group: "remember",
+    say: "remember how you did that",
+    message: /no finished task to remember/i,
+    none: true,
+    offline: true,
+  },
   {
     group: "missing",
     say: "open obs studio",

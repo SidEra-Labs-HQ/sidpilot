@@ -1055,6 +1055,22 @@ app
     // even when automatic listening is already saved from a manual launch.
     const saved = await run('sky.invoke("settings")');
     assert.equal(saved.autoListen, true);
+    // Personalize: speed, screen, name and custom commands are checked and kept.
+    const personal = await run(
+      'sky.invoke("save",{provider:"chatgpt",model:"test-model",preferences:"",language:"auto",autoListen:true,actionSpeed:"fast",screen:"mouse",assistantName:"Nova<>",customCommands:[{say:"good morning",do:"open notepad"},{say:"bad"},{say:"good morning",do:"duplicate"}]})',
+    );
+    assert.equal(personal.actionSpeed, "fast");
+    assert.equal(personal.screen, "mouse");
+    assert.equal(personal.assistantName, "Nova");
+    assert.deepEqual(personal.customCommands, [
+      { say: "good morning", do: "open notepad" },
+    ]);
+    const restored = await run(
+      'sky.invoke("save",{provider:"chatgpt",model:"test-model",preferences:"",language:"auto",autoListen:true,actionSpeed:"warp",screen:"primary",assistantName:"",customCommands:[]})',
+    );
+    assert.equal(restored.actionSpeed, "balanced");
+    assert.equal(restored.screen, "primary");
+    console.log("Personalize settings are validated and saved");
     let settingsCalls = 0;
     ipcMain.removeHandler("settings");
     ipcMain.handle("settings", () => {
@@ -1230,7 +1246,7 @@ app
         const quit = $("quit");
         $("settings").scrollTop = $("settings").scrollHeight;
         const rect = quit.getBoundingClientRect();
-        const help = $("optionsPage").querySelector("summary").getBoundingClientRect();
+        const help = $("commandHelp").querySelector("summary").getBoundingClientRect();
         return innerWidth === 480 && quit.type === "button" &&
           quit.querySelector("svg[aria-hidden=true]") !== null &&
           rect.height >= 30 && rect.left >= help.right && rect.right <= innerWidth &&

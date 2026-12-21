@@ -230,6 +230,7 @@ const actions = [
   "click",
   "double_click",
   "right_click",
+  "drag",
   "scroll",
   "press",
   "type",
@@ -263,6 +264,8 @@ const tool = {
             y: number,
             w: number,
             h: number,
+            x2: { ...number, description: "Drag: where to release" },
+            y2: { ...number, description: "Drag: where to release" },
             text: {
               type: "string",
               description:
@@ -343,6 +346,12 @@ function validate(steps) {
       s.text = normalizeShortcut(s.text);
       if (!chordOnly.test(s.text)) throw Error("Unsupported shortcut");
     }
+    if (
+      a === "drag" &&
+      (![s.x2, s.y2].every((n) => Number.isFinite(n) && n >= 0 && n <= 1000) ||
+        Math.hypot(s.x2 - x, s.y2 - y) < 3)
+    )
+      throw Error("Invalid drag");
     if (a === "scroll" && (!Number.isInteger(s.dy) || Math.abs(s.dy) > 3000))
       throw Error("Invalid scroll amount");
     if (
@@ -351,7 +360,7 @@ function validate(steps) {
     )
       throw Error("Record 1–15 seconds");
     if (
-      ["move", "label", "line", "box", "copy_region"].includes(a) ||
+      ["move", "drag", "label", "line", "box", "copy_region"].includes(a) ||
       x != null ||
       y != null
     ) {

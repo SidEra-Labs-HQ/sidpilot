@@ -12,7 +12,8 @@ const { setImmediate: tick } = require("node:timers/promises");
 function loadCommand(t, Client, driver = {}, cursor) {
   const ipcMain = new EventEmitter();
   ipcMain.handle = () => {};
-  if (driver.gnome) t.after(() => ipcMain.emit("stop", {}));
+  // Stop at the end so no idle timer keeps the test process alive.
+  if (driver.gnome || driver.stopAfter) t.after(() => ipcMain.emit("stop", {}));
   // Load the real command handler with no desktop, credentials, or provider.
   function stub(name, exports) {
     const id = require.resolve(name);
@@ -172,4 +173,19 @@ test("GNOME asks to share for workflow replay only", async (t) => {
   await command(null, "delete workflow demo");
   assert.equal(requests, 1);
   assert.deepEqual(JSON.parse(fs.readFileSync(file)), {});
+});
+
+test("CAPTCHA requests and remembering with nothing done stay local", async (t) => {
+  const asked = [];
+  class Client {
+    ask(text) {
+      asked.push(text);
+      return Promise.resolve();
+    }
+    fail() {}
+  }
+  const command = loadCommand(t, Client, { stopAfter: true });
+  await command(null, "solve the captcha on this page");
+  await command(null, "remember how you did that");
+  assert.deepEqual(asked, []);
 });

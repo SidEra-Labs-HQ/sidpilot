@@ -215,6 +215,43 @@ function confirmButton(label, sure, run) {
 }
 
 let mcpServers = null;
+// "My commands" in Options: [{ say, do }], saved with Save.
+let customCommands = [];
+function renderCommands() {
+  const list = $("customCommandsList");
+  list.replaceChildren(
+    ...customCommands.map((c, i) =>
+      el(
+        "div",
+        { className: "memory" },
+        el("span", {
+          className: "memoryText",
+          textContent: c.say + " → " + c.do,
+        }),
+        el("button", {
+          type: "button",
+          textContent: tr("Remove"),
+          onclick: () => {
+            customCommands.splice(i, 1);
+            renderCommands();
+          },
+        }),
+      ),
+    ),
+  );
+  resizeBar();
+}
+$("commandAdd").onclick = () => {
+  const say = $("commandSay").value.trim();
+  const run = $("commandDo").value.trim();
+  if (!say || !run) return;
+  customCommands = customCommands.filter(
+    (c) => c.say.toLowerCase() !== say.toLowerCase(),
+  );
+  customCommands.push({ say, do: run });
+  $("commandSay").value = $("commandDo").value = "";
+  renderCommands();
+};
 async function renderMemories() {
   let data;
   try {
@@ -947,7 +984,11 @@ async function openSettings(saved, reconnect = false) {
   $("localVoice").checked = !!prefs.localVoice;
   loadLanguages();
   $("preferences").value = prefs.preferences;
-  $("slow").checked = prefs.slow;
+  $("actionSpeed").value = prefs.actionSpeed || "balanced";
+  $("screenChoice").value = prefs.screen || "primary";
+  $("assistantName").value = prefs.assistantName || "";
+  customCommands = (prefs.customCommands || []).map((c) => ({ ...c }));
+  renderCommands();
   $("reviewMode").value = prefs.reviewMode;
   $("autoListen").checked = prefs.autoListen;
   $("memoriesEnabled").checked = !!prefs.memories?.enabled;
@@ -1033,7 +1074,11 @@ async function save(listen) {
       key: cred ? $("key").value.trim() : "",
       remove,
       preferences: $("preferences").value,
-      slow: $("slow").checked,
+      slow: $("actionSpeed").value === "deliberate",
+      actionSpeed: $("actionSpeed").value,
+      screen: $("screenChoice").value,
+      assistantName: $("assistantName").value.trim(),
+      customCommands,
       reviewMode: requestedReview,
       shareControls: !$("controlOptions").hidden && $("shareControls").checked,
       shareMemories: !$("memoriesRow").hidden && $("memoriesShare").checked,

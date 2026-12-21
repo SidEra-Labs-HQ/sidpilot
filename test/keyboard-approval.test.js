@@ -9,10 +9,25 @@ const { linux } = require("../app/linux");
 // Run the real batch dispatcher and Guard on a desktop with two windows.
 // The screen image is identical when only the keyboard focus changes.
 function desktop(platform) {
-  const state = { focus: "editor", frame: 1, keys: [], approvals: [], x: 500 };
+  const state = {
+    focus: "editor",
+    frame: 1,
+    keys: [],
+    approvals: [],
+    buttons: [],
+    x: 500,
+    y: 500,
+  };
   const driver = {
     typing: () => false,
-    move() {},
+    move(p) {
+      Object.assign(state, { x: p.x, y: p.y });
+      state.onMove?.(p);
+    },
+    button(down, p) {
+      state.dragging = down;
+      state.buttons.push([down, p.x, p.y]);
+    },
     click() {
       state.focus = "editor";
       state.frame++;
@@ -33,7 +48,7 @@ function desktop(platform) {
       globalShortcut: { unregister() {} },
       screen: {
         getPrimaryDisplay: () => ({ bounds }),
-        getCursorScreenPoint: () => ({ x: state.x, y: 500 }),
+        getCursorScreenPoint: () => ({ x: state.x, y: state.y }),
         dipToScreenPoint: (point) => point,
       },
     },
@@ -204,4 +219,34 @@ test("Stop and pointer takeover during a pending focus lookup prevent dispatch",
     await assert.rejects(pending, stop ? /aborted|Cancelled/ : /took control/);
     assert.deepEqual(desk.keys, []);
   }
+});
+
+const drag = { action: "drag", x: 200, y: 300, x2: 700, y2: 300 };
+test("a drag is reviewed like a click, then presses, moves and lets go", async () => {
+  const desk = desktop("win32");
+  await desk.act([drag]);
+  assert.deepEqual(desk.approvals, ["drag"]);
+  assert.deepEqual(desk.buttons[0], [true, 200, 300]);
+  assert.deepEqual(desk.buttons.at(-1), [false, 700, 300]);
+  assert.equal(desk.buttons.length, 2);
+  assert.equal(desk.dragging, false);
+});
+test("taking the mouse during a drag stops it and still lets go", async () => {
+  const desk = desktop("win32");
+  let moves = 0;
+  desk.onMove = () => {
+    if (desk.dragging && ++moves === 2) desk.y = 900;
+  };
+  await assert.rejects(desk.act([drag]), /took control|Paused/);
+  assert.equal(desk.buttons.length, 2);
+  assert.equal(desk.buttons.at(-1)[0], false);
+  assert.equal(desk.dragging, false);
+});
+test("a refused drag never presses the button", async () => {
+  const desk = desktop("win32");
+  desk.onReview = () => desk.cancel();
+  const review = desk.approvals;
+  await assert.rejects(desk.act([drag]));
+  assert.deepEqual(desk.buttons, []);
+  assert.ok(review.length <= 1);
 });

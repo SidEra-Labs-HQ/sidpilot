@@ -73,15 +73,22 @@ function windowsTyping(held) {
 // Notepad can repeat the last VK_PACKET character in a burst. Give the
 // receiving window time to process each code point, including surrogate pairs.
 // The caller must supply the window selected before any approval wait.
-async function typeWindowsText(text, driver, check, delay, target) {
-  for (const character of text) {
+// `size` characters go per send. Takeover and the target window are checked
+// before every send, so a larger size is faster but never skips a check.
+async function typeWindowsText(text, driver, check, delay, target, size = 1) {
+  const characters = Array.from(text);
+  for (let i = 0; i < characters.length; i += size) {
     await check();
     if (!target || driver.active() !== target)
       throw Error("Paused · The target changed. Ask again.");
-    await driver.type(character);
+    await driver.type(characters.slice(i, i + size).join(""));
     await delay(15);
   }
 }
+// Long text (a document, a spreadsheet cell) types a few characters at a
+// time; short text and Deliberate speed one at a time.
+const typingChunk = (text, speed) =>
+  speed === "deliberate" ? 1 : speed === "fast" || text.length > 80 ? 4 : 1;
 
 // Windows fires on key down. Only keys held at the first sample may
 // remain down, and each loses its exception as soon as it's released.
@@ -129,6 +136,7 @@ module.exports = {
   alignWindowsPointer,
   windowsTyping,
   typeWindowsText,
+  typingChunk,
   waitForApprovalRelease,
   waitForEnterRelease,
 };

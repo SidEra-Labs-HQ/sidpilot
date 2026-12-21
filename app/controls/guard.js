@@ -1,3 +1,4 @@
+const { settle } = require("../action-speed");
 const { setTimeout: wait } = require("node:timers/promises");
 const { controlMap, hints, hit, pointTarget, findLabel } = require("./map");
 
@@ -22,19 +23,20 @@ function centerButton(step, item) {
 }
 function needsReview(step) {
   // A control's name comes from the active app and cannot establish intent.
-  if (step.action.includes("click")) return true;
+  if (step.action.includes("click") || step.action === "drag") return true;
   if (step.action === "press") return !safeKey.test(step.text);
   return ["record", "copy_region", "type"].includes(step.action);
 }
 const mutates = (s) =>
   s.action.includes("click") ||
-  ["type", "press", "scroll", "open"].includes(s.action);
-function signature({ action, x, y, dy, text }, item) {
+  ["type", "press", "scroll", "open", "drag"].includes(s.action);
+function signature({ action, x, y, x2, y2, dy, text }, item) {
   if (action.includes("click")) {
     if (!item) return { action, x, y };
     return JSON.stringify([action, item.target.window, item.target.control.id]);
   }
   if (action === "scroll") return JSON.stringify([action, dy]);
+  if (action === "drag") return JSON.stringify([action, x, y, x2, y2]);
   return JSON.stringify([action, text]);
 }
 function repeats(attempt, retry) {
@@ -60,8 +62,11 @@ class Guard {
     showLabel,
     delay = wait,
     reviewMode = () => "all",
+    // How long to keep watching a changing screen after an action (ms).
+    settleLimit = () => 0,
   }) {
     Object.assign(this, {
+      settleLimit,
       access,
       bounds,
       read,
@@ -79,7 +84,9 @@ class Guard {
     if (item?.number != null) return true;
     const mode = this.reviewMode();
     if (mode === "never") return false;
-    if (mode === "clicks") return step.action.includes("click");
+    // A drag moves or resizes things like a click does.
+    if (mode === "clicks")
+      return step.action.includes("click") || step.action === "drag";
     return true;
   }
   reset(keepAccess = false) {
@@ -159,6 +166,8 @@ class Guard {
       click && step.x != null && observation
         ? hit(await (observation.map ??= this.map()), step.x, step.y)
         : null;
+    // The named control this step acts on, for "remember how you did that".
+    this.chosen = item?.name ?? null;
     signal.throwIfAborted();
     if (mutates(step)) {
       this.attempt = signature(step, item);
@@ -256,6 +265,24 @@ class Guard {
       frame = await next();
       same = unchanged(frame);
     }
+    // The screen changed: keep watching until it stops (a page loading, a
+    // menu animating), so the next look isn't a half-drawn screen.
+    const limit = same ? 0 : this.settleLimit();
+    if (limit > 0)
+      frame = await settle({
+        read: next,
+        // A frame that can't be compared ends the watch; the action is done.
+        same: (a, b) => {
+          try {
+            return a === b || this.patchMatches(a, b, { action: "wait" });
+          } catch {
+            return true;
+          }
+        },
+        limit,
+        delay: this.delay,
+        signal,
+      });
     this.unverified = same;
     this.unverifiedClick = same && local;
     this.retry = this.unverified ? this.attempt : null;

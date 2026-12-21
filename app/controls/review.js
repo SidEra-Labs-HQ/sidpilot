@@ -13,7 +13,7 @@ function region(frame, step, marker) {
   const image = nativeImage.createFromDataURL(frame);
   const { width, height } = image.getSize();
   if (!width || !height) throw Error("Cannot check the current screen.");
-  if (!step.action.includes("click")) return image;
+  if (!step.action.includes("click") && step.action !== "drag") return image;
   const w = Math.min(240, width),
     h = Math.min(108, height);
   const x = Math.min(
@@ -66,24 +66,31 @@ function approve(
   { locale = "en", display, globalKeys = true, onShortcut, onVisible } = {},
 ) {
   if (signal.aborted || pending) return Promise.resolve(false);
-  const click = step.action.includes("click");
-  const details = click
-    ? (item?.number ? "#" + item.number + " · " : "") +
-      (item ? item.name + " · " : "") +
-      Math.round(step.x / 10) +
-      "%, " +
-      Math.round(step.y / 10) +
-      "%"
-    : step.action === "record"
-      ? step.seconds + " s"
-      : step.action === "copy_region"
-        ? tr("Replace the clipboard with a screenshot")
-        : step.text;
+  const click = step.action.includes("click") || step.action === "drag";
+  const details =
+    step.action === "drag"
+      ? tr("From {from} to {to}", {
+          from: Math.round(step.x / 10) + "%, " + Math.round(step.y / 10) + "%",
+          to: Math.round(step.x2 / 10) + "%, " + Math.round(step.y2 / 10) + "%",
+        })
+      : click
+        ? (item?.number ? "#" + item.number + " · " : "") +
+          (item ? item.name + " · " : "") +
+          Math.round(step.x / 10) +
+          "%, " +
+          Math.round(step.y / 10) +
+          "%"
+        : step.action === "record"
+          ? step.seconds + " s"
+          : step.action === "copy_region"
+            ? tr("Replace the clipboard with a screenshot")
+            : step.text;
   const action = tr(
     {
       click: "Click",
       double_click: "Double-click",
       right_click: "Right-click",
+      drag: "Drag",
       record: "Record screen",
       copy_region: "Copy screenshot",
       press: "Press keys",

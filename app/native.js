@@ -89,6 +89,11 @@ function quartz() {
         }
     },
     scroll: (dy) => emit(wheel(null, 0, 1, "int", -dy)),
+    // macOS needs "dragged" events while the button is down.
+    button(down, p) {
+      emit(mouse(null, down ? 1 : 2, p, 0));
+    },
+    drag: (p) => emit(mouse(null, 6, p, 0)),
     key(code, down, mask) {
       const e = keyboard(null, code, down);
       flags(e, mask);
@@ -168,6 +173,8 @@ function windows() {
       }
     },
     scroll: (dy) => mouse(2048, 0, 0, -dy >>> 0, 0),
+    // Left button held for a drag; the pointer moves with move().
+    button: (down) => mouse(down ? 2 : 4, 0, 0, 0, 0),
     key: (code, down) => key(code, down),
     type(value) {
       for (let i = 0; i < value.length; i++)

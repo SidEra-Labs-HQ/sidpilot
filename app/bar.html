@@ -364,9 +364,43 @@
             placeholder="How should SidPilot work with you?"
             rows="3"
           ></textarea>
-          <label class="row"
-            >Slower mouse movement <input type="checkbox" id="slow"
+          <label class="row" for="actionSpeed"
+            >Action speed
+            <select id="actionSpeed">
+              <option value="deliberate">Deliberate</option>
+              <option value="balanced">Balanced</option>
+              <option value="fast">Fast</option>
+            </select>
+          </label>
+          <label class="row" for="screenChoice"
+            >Screen
+            <select id="screenChoice">
+              <option value="primary">Main screen</option>
+              <option value="mouse">Screen with the mouse</option>
+            </select>
+          </label>
+          <label class="row" for="assistantName"
+            >Call it
+            <input
+              id="assistantName"
+              maxlength="20"
+              placeholder="SidPilot"
+              autocomplete="off"
+              spellcheck="false"
           /></label>
+          <details id="customCommandsBox">
+            <summary>My commands</summary>
+            <p>
+              Short phrases for things you ask often. “good morning” could run
+              “open gmail then open calendar”.
+            </p>
+            <div id="customCommandsList"></div>
+            <div class="row">
+              <input id="commandSay" maxlength="60" placeholder="When I say" />
+              <input id="commandDo" maxlength="500" placeholder="Do this" />
+              <button type="button" id="commandAdd">Add</button>
+            </div>
+          </details>
           <p>
             While working, SidPilot moves to the tray. Use the shortcut to bring
             it back, or choose Stop from the tray.
@@ -459,7 +493,7 @@
             you mark that tool as safe. Never pass API keys in arguments.
           </p>
           <div class="preferenceTools">
-            <details>
+            <details id="commandHelp">
               <summary>Local commands & shortcuts</summary>
               <p>
                 Try “open calculator”, “scroll down”, “press primary+a”, “type

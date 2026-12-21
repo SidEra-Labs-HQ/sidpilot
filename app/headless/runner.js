@@ -110,6 +110,10 @@ function createRunner({
         throw Error("Paused · You took control");
       return current;
     };
+    // Drag needs a held button, which the command-line runner can't release
+    // safely if it's stopped midway. Refuse the batch before any input.
+    if (steps.some((s) => s.action === "drag"))
+      throw Error("Drag isn’t available from the command line.");
     for (const s of steps) {
       step = s;
       const a = s.action;
