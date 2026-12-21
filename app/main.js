@@ -69,6 +69,7 @@ const {
   remove: removeMemory,
   toggle: toggleMemory,
 } = require("./memories");
+const { Dictation } = require("./dictation");
 const { Subscription, Server } = require("./codex");
 const { OpenRouter, catalog } = require("./openrouter");
 const { TrustedRouter, trustedRouterModels } = require("./trustedrouter");
@@ -214,6 +215,7 @@ let config = {},
 let island = null;
 let smallServer = null;
 let visionServer = null;
+let dictation = null;
 // With the island, the bar is a hidden worker shown only for settings.
 let settingsOpen = false;
 const ui = (name, data) =>
@@ -1293,6 +1295,15 @@ setupHandler("save", (_, prefs) => {
   const next = saveConfig(config, prefs, safeStorage, providerEnv);
   if (typeof prefs.shareMemories === "boolean")
     next.shareMemories = prefs.shareMemories;
+  if (typeof prefs.dictationEnabled === "boolean")
+    next.dictationEnabled = prefs.dictationEnabled;
+  if (typeof prefs.dictationHotkey === "string")
+    next.dictationHotkey = prefs.dictationHotkey;
+  if (
+    prefs.dictationVocabulary &&
+    typeof prefs.dictationVocabulary === "object"
+  )
+    next.dictationVocabulary = prefs.dictationVocabulary;
   if (prefs.provider === "openrouter") {
     const entry = routerList?.find((m) => m.id === prefs.model);
     next.routerAudio = entry?.audio ?? prefs.model === defaults.openrouter;
@@ -1362,6 +1373,7 @@ ipcMain.on("hide", () => {
 let levelAt = 0;
 ipcMain.on("audio", (_, bytes) => {
   if (voice && !reviewing()) live?.audio(bytes);
+  if (dictation && dictation.push(bytes)) return;
   if (island && Date.now() - levelAt > 60) {
     levelAt = Date.now();
     island.level(audioLevel(bytes));

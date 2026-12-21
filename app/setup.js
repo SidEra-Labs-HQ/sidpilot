@@ -192,6 +192,13 @@ async function renderMemories() {
   const enabled = data && data.enabled;
   const memories = data && data.memories ? data.memories : [];
   $("memoriesEnabled").checked = !!enabled;
+  $("memoriesEnabled").onchange = async () => {
+    const on = await sky.invoke("memoriesToggle", $("memoriesEnabled").checked);
+    $("memoriesEnabled").checked = on;
+    $("memoriesShareRow").hidden = !on;
+    $("memoriesList").hidden = !on;
+    renderMemories();
+  };
   $("memoriesShare").checked = !!prefs.shareMemories;
   $("memoriesRow").hidden = false;
   $("memoriesShareRow").hidden = !enabled;
@@ -872,7 +879,7 @@ async function save(listen) {
       slow: $("slow").checked,
       reviewMode: requestedReview,
       shareControls: !$("controlOptions").hidden && $("shareControls").checked,
-      shareMemories: !$("memoriesRow").hidden && $("memoriesEnabled").checked,
+      shareMemories: !$("memoriesRow").hidden && $("memoriesShare").checked,
       autoListen: canSpeak() && $("autoListen").checked && (!first || start),
     });
     applyLanguage(prefs);
