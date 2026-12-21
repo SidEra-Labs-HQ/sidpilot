@@ -306,7 +306,20 @@ test("research reads results and summarises with sources", async () => {
         : "- fact";
     },
   });
-  const result = await r.run("solar panels");
+  const visited = [];
+  const result = await r.run("solar panels", {
+    visit: async (url) => visited.push(url),
+  });
+  // The search, then the pages the summary uses, open in the browser.
+  assert.deepEqual(visited, [
+    "https://duckduckgo.com/?q=solar%20panels",
+    "https://a.example/solar",
+    "https://b.example/panels",
+  ]);
+  assert.equal(
+    (await r.links("solar panels", new AbortController().signal))[0].url,
+    "https://a.example/solar",
+  );
   assert.match(result.summary, /\[1\]/);
   assert.deepEqual(result.sources, [
     "[1] Solar A — https://a.example/solar",

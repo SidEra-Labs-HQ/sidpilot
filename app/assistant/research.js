@@ -89,11 +89,8 @@ class Researcher {
       throw Error("Not a web page");
     return readText(response);
   }
-  async run(
-    topic,
-    { signal = new AbortController().signal, progress = () => {} } = {},
-  ) {
-    progress(`Searching ${topic}…`);
+  // The search's result links, best first.
+  async links(topic, signal) {
     let html;
     try {
       html = await this.get(
@@ -107,6 +104,25 @@ class Researcher {
     }
     const links = resultLinks(html, this.pages + 3);
     if (!links.length) throw Error("No search results for " + topic);
+    return links;
+  }
+  // `visit(url)` shows the work in the browser: the search page first, then
+  // the pages the summary uses. Only https addresses are visited.
+  async run(
+    topic,
+    {
+      signal = new AbortController().signal,
+      progress = () => {},
+      visit = null,
+      show = 3,
+    } = {},
+  ) {
+    progress(`Searching ${topic}…`);
+    if (visit)
+      await visit(
+        "https://duckduckgo.com/?q=" + encodeURIComponent(topic.slice(0, 200)),
+      );
+    const links = await this.links(topic, signal);
     // The small model runs on the CPU, so read the pages at once and give it
     // only the passages about the topic, in one request.
     progress(`Reading ${Math.min(links.length, this.pages)} pages…`);
@@ -126,6 +142,14 @@ class Researcher {
       .filter((n) => n.note.length >= 60);
     if (!notes.length)
       throw Error("Couldn’t read any useful pages about " + topic);
+    if (visit)
+      for (const n of notes.slice(0, show)) {
+        signal.throwIfAborted();
+        if (/^https:\/\//.test(n.url)) {
+          progress("Opening " + n.title.slice(0, 60) + "…");
+          await visit(n.url);
+        }
+      }
     progress("Writing summary…");
     const summary = await this.ask(
       "Write a clear answer to the topic from these sources: one first sentence that answers it, then up to 6 short bullet points. Cite sources as [1], [2] by number. Only use facts in the sources; don't invent any.",

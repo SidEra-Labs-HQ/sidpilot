@@ -142,7 +142,8 @@ Everyday requests are answered in the island itself, in about a millisecond and 
 | `open brave and open youtube, open another tab and open github` | Each step in order, with or without "and": Brave opens, then YouTube and GitHub open in Brave. |
 | `open github in chrome` · `new tab` · `close this tab` · `next tab` · `go back` · `refresh` | A site in a named browser (Brave, Chrome, Edge, Firefox, Opera, Vivaldi), and tab keys for the browser in front. |
 | `take a screenshot` | The screen on the clipboard; in a chain of commands it is also saved as a PNG in Pictures\Screenshots. |
-| `research the best budget laptops for students` | A cited summary written by the local model. |
+| `research the best budget laptops for students`, `go online and find out about X` | Opens the search and the top pages it reads in your browser, then shows a cited summary written by the local model. |
+| `search for X and open the first result` | Finds X and opens the top result in your browser. |
 
 Rules handle the usual wording. Other phrasings go to a small local model (Qwen3.5-2B, about 1.2 GB) on `http://127.0.0.1:8092/v1`, which maps them to the same commands in about 1–2 seconds on a laptop CPU. Anything about the screen ("click the blue button") goes to your normal connection. SidPilot starts the small model itself when you tell it where [llama.cpp](https://github.com/ggml-org/llama.cpp)'s `llama-server` and the model file are, and stops it on quit:
 

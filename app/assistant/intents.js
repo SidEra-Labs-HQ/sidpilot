@@ -551,6 +551,30 @@ function parseOne(input, { catalog, now = Date.now() } = {}) {
     m[1].split(" ").length >= 2
   )
     return { intent: "research", topic: m[1].replace(/^the\s+/, "") };
+  // "search for best budget laptops and open the first result"
+  if (
+    ((m =
+      /^(?:search(?: the web| online| google)?(?: for)?|google|look up|find)\s+(.+?)\s+and\s+(?:open|click(?: on)?|go to|visit)\s+(?:the\s+)?(?:first|top|1st|best)\s+(?:result|link|one|hit|page|site)$/.exec(
+        text,
+      )) ||
+      (m =
+        /^(?:open|click(?: on)?|go to|visit)\s+(?:the\s+)?(?:first|top|1st)\s+(?:result|link|hit)\s+(?:for|about|on)\s+(.+)$/.exec(
+          text,
+        ))) &&
+    !deictic.test(m[1])
+  )
+    return { intent: "search.open", query: m[1] };
+  // "go online and find out about X", "browse the web for X"
+  if (
+    (m =
+      /^(?:go online and|browse (?:the web|the internet|online) (?:for|about)|search the web and|use the (?:web|internet) to)\s*(?:find(?: out)?|learn|research|read|look up|tell me|figure out)?\s*(?:(?:everything |all |more )?(?:about|on)\s+)?(.+)$/.exec(
+        text,
+      )) &&
+    m[1].split(" ").length >= 2 &&
+    !deictic.test(m[1]) &&
+    !/^(?:my|me|you|yourself)\b/.test(m[1])
+  )
+    return { intent: "research", topic: m[1].replace(/^the\s+/, "") };
   // "whats the cricket score"
   if (
     (m =
@@ -931,6 +955,15 @@ function parse(input, options = {}) {
   if (inSite) return inSite;
   const combo = siteCombo(raw, options);
   if (combo) return combo;
+  // "search for X and open the first result" is one request, not a chain.
+  if (
+    /\band\s+(?:open|click|go to|visit)\b.*\b(?:first|top|1st|best)\s+(?:result|link|one|hit|page|site)\b/i.test(
+      raw,
+    )
+  ) {
+    const one = parseOne(raw, options);
+    if (one?.intent === "search.open") return one;
+  }
   const parts = chain(raw, options);
   if (parts === false) return null;
   if (parts && parts.length > 1) return { intent: "multi", parts };

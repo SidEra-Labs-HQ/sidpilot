@@ -115,6 +115,7 @@ class Actions {
     launch,
     pressVk,
     research,
+    firstResult = null,
     findVideo,
     startSearch = null,
     openAppId = null,
@@ -143,6 +144,7 @@ class Actions {
       launch,
       pressVk,
       research,
+      firstResult,
       findVideo,
       fileRoots,
       now,
@@ -464,6 +466,18 @@ class Actions {
         );
         return w.message;
       }
+      case "search.open": {
+        if (!this.firstResult)
+          throw Error("Opening a result needs the internet.");
+        w.say("Searching " + intent.query + "…");
+        const link = await this.firstResult(intent.query, { signal });
+        if (!/^https:\/\//.test(link?.url || ""))
+          throw Error("No result to open for " + intent.query);
+        signal?.throwIfAborted?.();
+        await this.openUrl(link.url);
+        w.say("Opened " + (link.title || link.url).slice(0, 80));
+        return w.message;
+      }
       case "research": {
         if (!this.research)
           throw Error("Research needs the small local model.");
@@ -471,6 +485,8 @@ class Actions {
         const result = await this.research(intent.topic, {
           signal,
           progress: (text) => w.say(text, "research"),
+          // Show the search and the pages it reads in the browser.
+          visit: (url) => this.openUrl(url),
         });
         w.research = result;
         w.say(result.summary.split("\n")[0].slice(0, 110), "research");

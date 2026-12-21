@@ -204,6 +204,10 @@ function start({
       return file;
     },
     research: (topic, options) => researcher.run(topic, options),
+    firstResult: async (query, { signal } = {}) =>
+      (
+        await researcher.links(query, signal ?? new AbortController().signal)
+      )[0],
     fileRoots: [
       "documents",
       "desktop",

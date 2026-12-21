@@ -309,3 +309,50 @@ test("'install it' after a missing app opens that app in Microsoft Store", async
   assert.equal(calls.at(-1), "ms-windows-store://search/?query=Spotify");
   assert.equal(calls.length, 2);
 });
+
+test("search and open the first result, by itself", async () => {
+  for (const [text, query] of [
+    [
+      "search for best budget laptops and open the first result",
+      "best budget laptops",
+    ],
+    ["Can you google rust async and click the first link?", "rust async"],
+    [
+      "open the top result for electron security checklist",
+      "electron security checklist",
+    ],
+  ])
+    assert.deepEqual(p(text), { intent: "search.open", query }, text);
+  assert.equal(
+    p("go online and find out about the james webb telescope")?.intent,
+    "research",
+  );
+  assert.equal(
+    p("browse the web for cheap flights to tokyo")?.topic,
+    "cheap flights to tokyo",
+  );
+  const opened = [];
+  const actions = new Actions({
+    widgets: new Widgets({ now: () => now }),
+    now: () => now,
+    openExternal: async (u) => opened.push(u),
+    firstResult: async (q) => ({
+      url: "https://example.org/" + q.length,
+      title: "Top",
+    }),
+  });
+  const msg = await actions.run({ intent: "search.open", query: "rust async" });
+  assert.deepEqual(opened, ["https://example.org/10"]);
+  assert.match(msg, /Opened Top/);
+  const unsafe = new Actions({
+    widgets: new Widgets({ now: () => now }),
+    now: () => now,
+    openExternal: async (u) => opened.push(u),
+    firstResult: async () => ({ url: "javascript:alert(1)" }),
+  });
+  await assert.rejects(
+    unsafe.run({ intent: "search.open", query: "x" }),
+    /No result/,
+  );
+  assert.equal(opened.length, 1);
+});
