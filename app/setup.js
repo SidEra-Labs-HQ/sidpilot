@@ -245,6 +245,24 @@ async function renderMemories() {
   input.onkeypress = (e) => {
     if (e.key === "Enter") addBtn.click();
   };
+
+  // Dictation mode UI
+  const dtEnabled = prefs && prefs.dictationEnabled;
+  $("dictationEnabled").checked = !!dtEnabled;
+  $("dictationEnabled").onchange = async () => {
+    const on = $("dictationEnabled").checked;
+    $("dictationHotkeyRow").hidden = !on;
+    $("dictationHotkeyHint").hidden = !on;
+  };
+  $("dictationHotkey").value =
+    prefs && prefs.dictationHotkey ? prefs.dictationHotkey : "";
+  $("dictationVocabulary").value =
+    prefs && prefs.dictationVocabulary
+      ? JSON.stringify(prefs.dictationVocabulary, null, 2)
+      : "";
+  $("dictationRow").hidden = false;
+  $("dictationHotkeyRow").hidden = !dtEnabled;
+  $("dictationHotkeyHint").hidden = !dtEnabled;
 }
 
 async function editMemory(id, current) {
@@ -880,6 +898,16 @@ async function save(listen) {
       reviewMode: requestedReview,
       shareControls: !$("controlOptions").hidden && $("shareControls").checked,
       shareMemories: !$("memoriesRow").hidden && $("memoriesShare").checked,
+      dictationEnabled:
+        !$("dictationRow").hidden && $("dictationEnabled").checked,
+      dictationHotkey: $("dictationHotkey").value.trim(),
+      dictationVocabulary: (() => {
+        try {
+          return JSON.parse($("dictationVocabulary").value || "{}");
+        } catch {
+          return {};
+        }
+      })(),
       autoListen: canSpeak() && $("autoListen").checked && (!first || start),
     });
     applyLanguage(prefs);

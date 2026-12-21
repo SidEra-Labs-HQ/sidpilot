@@ -70,6 +70,7 @@ const {
   toggle: toggleMemory,
 } = require("./memories");
 const { Dictation } = require("./dictation");
+const { VoiceEdit } = require("./voice-edit");
 const { Subscription, Server } = require("./codex");
 const { OpenRouter, catalog } = require("./openrouter");
 const { TrustedRouter, trustedRouterModels } = require("./trustedrouter");
@@ -216,6 +217,7 @@ let island = null;
 let smallServer = null;
 let visionServer = null;
 let dictation = null;
+let voiceEdit = null;
 // With the island, the bar is a hidden worker shown only for settings.
 let settingsOpen = false;
 const ui = (name, data) =>
@@ -396,6 +398,9 @@ function settings() {
     startedAtLogin,
     autoListen: !!config.autoListen,
     localVoice: !!config.localVoice,
+    dictationEnabled: config.dictationEnabled === true,
+    dictationHotkey: config.dictationHotkey || "",
+    dictationVocabulary: config.dictationVocabulary || {},
     memories: loadMemories(app.getPath("userData")),
     shareMemories: config.shareMemories === true,
     onboarded: onboarded(config, localModelsOnly),
@@ -1335,6 +1340,22 @@ setupHandler("memoriesToggle", (_, enabled) => {
   stop();
   return { enabled: on };
 });
+setupHandler("voiceEditDetect", (_, text) => {
+  if (!voiceEdit) return null;
+  return voiceEdit.detect(text);
+});
+setupHandler("voiceEditEdit", async (_, input) => {
+  if (!voiceEdit) throw Error("Voice edit is not available.");
+  return voiceEdit.edit(input);
+});
+setupHandler("voiceEditApprove", async () => {
+  if (!voiceEdit) throw Error("No pending voice edit.");
+  return voiceEdit.approve();
+});
+setupHandler("voiceEditCancel", () => {
+  if (voiceEdit) voiceEdit.cancel();
+  return null;
+});
 ipcMain.on("resize", (event, height, settings) => {
   if (
     !bar ||
@@ -1624,6 +1645,42 @@ const debugLog =
   process.env.SIDPILOT_DEBUG === "1"
     ? (...a) => console.error("[command]", ...a)
     : () => {};
+
+// VK codes for Windows (GetAsyncKeyState). Modifier VKs plus a-z and 0-9.
+const VK = {
+  ctrl: 17,
+  alt: 18,
+  shift: 16,
+  primary: 91,
+  meta: 91,
+  space: 32,
+  enter: 13,
+  tab: 9,
+  escape: 27,
+  backspace: 8,
+  delete: 46,
+};
+for (let i = 0; i < 26; i++) VK[String.fromCharCode(97 + i)] = 65 + i;
+for (let i = 0; i < 10; i++) VK[String.fromCharCode(48 + i)] = 48 + i;
+["-", "=", ",", ".", "/", "[", "]"].forEach((k, i) => {
+  VK[k] = 189 + i;
+});
+
+// Parse a normalized shortcut string ("ctrl+alt+d") into VK codes.
+function parseDictationHotkey(hotkey) {
+  if (!hotkey || typeof hotkey !== "string") return [];
+  const parts = hotkey
+    .toLowerCase()
+    .replace(/\s+/g, "")
+    .split("+")
+    .filter(Boolean);
+  const codes = [];
+  for (const part of parts) {
+    const code = VK[part];
+    if (typeof code === "number") codes.push(code);
+  }
+  return codes;
+}
 async function runCommand(event, input) {
   if (typeof input !== "string" || !input.trim()) return;
   debugLog("input:", JSON.stringify(input));
@@ -1691,6 +1748,24 @@ async function runCommand(event, input) {
     busy = false;
     ui("busy", false);
     globalShortcut.unregister("Escape");
+    // Voice-edit the selection: "make it shorter", "make it more formal",
+    // "fix the grammar". The preview is shown in the island; the user
+    // approves or cancels via IPC.
+    if (!rest && voiceEdit) {
+      const mode = voiceEdit.detect(input);
+      if (mode) {
+        const token = epoch;
+        try {
+          await voiceEdit.edit(input);
+          if (token !== epoch) return;
+          // Preview shown: user approves via voiceEditApprove IPC handler.
+          return;
+        } catch (e) {
+          if (token === epoch) status(tr(e.message));
+          return;
+        }
+      }
+    }
     if (rest) {
       // The assistant did the start ("open claude"); the screen agent does
       // the rest, told what already happened.
@@ -2013,6 +2088,58 @@ else
         console.error("Island:", e.message);
       }
     if (island) keepHidden(bar, () => settingsOpen);
+    // Voice-edit the selection: "make it shorter", "make it more formal",
+    // "fix the grammar". Rewrites the clipboard selection with the local
+    // small model and previews it in the island reading view.
+    if (island) {
+      voiceEdit = new VoiceEdit({
+        userData: app.getPath("userData"),
+        request: fetch,
+        pressKeys: (keys) => driver.press(keys),
+        act: (steps, localOnly) => act(steps, !!localOnly),
+        appFocused,
+        tr,
+        language: languageCode(config.language),
+        showPreview: (text) => {
+          island.widgets.reply = text;
+          island.widgets.focus = "reply";
+          island.widgets.changed("reply");
+        },
+      });
+    }
+    // Dictation mode: a separate configurable hotkey records speech and types
+    // the cleaned-up transcript into the focused field. Windows only.
+    if (process.platform === "win32" && config.dictationEnabled) {
+      dictation = new Dictation({
+        userData: app.getPath("userData"),
+        request: fetch,
+        act: (steps, localOnly) => act(steps, !!localOnly),
+        appFocused,
+        tr,
+        language: languageCode(config.language),
+      });
+      const dictationKeys = parseDictationHotkey(config.dictationHotkey);
+      let dictationHeld = false;
+      const dictationPoll = setInterval(() => {
+        if (!dictation || !dictationKeys.length) return;
+        const held = dictationKeys.every((code) => driver.keyHeld(code));
+        if (held && !dictationHeld) {
+          dictationHeld = true;
+          dictation.start();
+          status(tr("Dictating…"));
+          bar?.webContents.send("ui", "dictate", true);
+        } else if (!held && dictationHeld) {
+          dictationHeld = false;
+          status("");
+          bar?.webContents.send("ui", "dictate", false);
+          dictation
+            .stop()
+            .then(() => {})
+            .catch((e) => status(e.message));
+        }
+      }, 30);
+      process.on("exit", () => clearInterval(dictationPoll));
+    }
     if (process.platform === "win32")
       stopActiveWatch = watchActiveWindow(bar, () => {
         previous = driver.active();

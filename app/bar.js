@@ -235,6 +235,61 @@ async function startVoice(automatic) {
   await context.resume();
   if (v === version && session.capture) await capture();
 }
+
+let dictating = false;
+let dictationContext = null;
+let dictationStream = null;
+async function startDictationCapture() {
+  if (dictating) return;
+  dictating = true;
+  try {
+    const mic = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        channelCount: 1,
+        echoCancellation: true,
+        noiseSuppression: true,
+      },
+    });
+    if (!dictating) {
+      mic.getTracks().forEach((t) => t.stop());
+      return;
+    }
+    dictationStream = mic;
+    const track = mic.getAudioTracks()[0];
+    if (!track || track.readyState === "ended") {
+      dictating = false;
+      return;
+    }
+    dictationContext = new AudioContext({ sampleRate: 24000 });
+    await dictationContext.audioWorklet.addModule("audio.js");
+    if (!dictating) return;
+    const processor = new AudioWorkletNode(dictationContext, "pcm");
+    processor.port.onmessage = ({ data }) => {
+      if (!dictating) return;
+      if (data?.byteLength !== 600) return;
+      sky.send("audio", data);
+    };
+    dictationContext
+      .createMediaStreamSource(dictationStream)
+      .connect(processor)
+      .connect(dictationContext.destination);
+    await dictationContext.resume();
+  } catch (e) {
+    dictating = false;
+    status(e.message);
+  }
+}
+function stopDictationCapture() {
+  dictating = false;
+  if (dictationStream) {
+    dictationStream.getTracks().forEach((t) => t.stop());
+    dictationStream = null;
+  }
+  if (dictationContext) {
+    dictationContext.close().catch(() => {});
+    dictationContext = null;
+  }
+}
 $("command").onsubmit = async (e) => {
   e.preventDefault();
   if (!$("settings").hidden) return;
@@ -401,6 +456,10 @@ sky.on("ui", async (name, data) => {
       break;
     case "cancel":
       if (recorder?.state === "recording") recorder.stop();
+      break;
+    case "dictate":
+      if (data) startDictationCapture();
+      else stopDictationCapture();
       break;
     case "media":
       try {

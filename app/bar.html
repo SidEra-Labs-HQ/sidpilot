@@ -404,6 +404,38 @@
               <button type="button" id="memoryAdd">Add</button>
             </div>
           </div>
+          <label class="row" id="dictationRow"
+            >Dictation mode<input
+              type="checkbox"
+              id="dictationEnabled"
+              aria-describedby="dictationHint"
+          /></label>
+          <p id="dictationHint">
+            Hold a separate hotkey to speak, then type the cleaned-up words into
+            the focused field. Uses local Whisper and the small model. Never
+            types into SidPilot's own windows or a password field.
+          </p>
+          <label class="row" id="dictationHotkeyRow" hidden
+            >Dictation hotkey<input
+              type="text"
+              id="dictationHotkey"
+              placeholder="e.g. ctrl+alt+d"
+              autocomplete="off"
+              maxlength="40"
+          /></label>
+          <p id="dictationHotkeyHint" hidden>
+            Example: “ctrl+alt+d”. Leave blank to turn dictation off.
+          </p>
+          <label for="dictationVocabulary">Custom vocabulary (JSON)</label>
+          <textarea
+            id="dictationVocabulary"
+            dir="auto"
+            placeholder='{"vscode": "VS Code", "ide": "integrated development environment"}'
+            rows="2"
+          ></textarea>
+          <p id="dictationVocabHint">
+            Word replacements applied before cleanup. Keep it simple.
+          </p>
           <div class="preferenceTools">
             <details>
               <summary>Local commands & shortcuts</summary>
