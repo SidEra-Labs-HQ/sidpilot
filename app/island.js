@@ -682,9 +682,33 @@ function richText(text) {
   flush();
   return box;
 }
-function readingView(text) {
+function readingView(text, edit = false) {
   shownText = text;
   replyBox = richText(text);
+  // A voice edit's preview: nothing changes in the document until Replace.
+  if (edit) {
+    const replace = el(
+      "button",
+      {
+        type: "button",
+        class: "primary",
+        onclick: () => {
+          replace.disabled = true;
+          window.island.action({ type: "editApply" });
+        },
+      },
+      "Replace",
+    );
+    const cancel = el(
+      "button",
+      {
+        type: "button",
+        onclick: () => window.island.action({ type: "editCancel" }),
+      },
+      "Cancel",
+    );
+    return [replyBox, el("div", { class: "tools" }, cancel, replace)];
+  }
   const copy = el(
     "button",
     {
@@ -872,7 +896,7 @@ function renderWidget() {
   } else if (focus === "research" && data.research) {
     widgetEl.append(...readingView(data.research));
   } else if (focus === "reply" && data.reply) {
-    widgetEl.append(...readingView(data.reply));
+    widgetEl.append(...readingView(data.reply, data.edit === true));
   }
   widgetEl.classList.toggle("long", !!replyBox);
   // Same answer: same place. A new answer starts at the top.
@@ -1086,14 +1110,17 @@ window.island.on((data) => {
     renderWidget();
     const fresh = snap.alert && snap.alert.seq !== lastAlert;
     if (snap.alert) lastAlert = snap.alert.seq;
+    // A voice edit stays until Replace or Cancel (0 = no auto-hide).
     showPanel(
       fresh
         ? 30
-        : READING.has(snap.focus)
-          ? readingSeconds(snap.reply || snap.research)
-          : snap.focus && snap.focus !== "message"
-            ? 15
-            : 6,
+        : snap.edit
+          ? 0
+          : READING.has(snap.focus)
+            ? readingSeconds(snap.reply || snap.research)
+            : snap.focus && snap.focus !== "message"
+              ? 15
+              : 6,
     );
     if (fresh && !panel.hidden) ring();
   }

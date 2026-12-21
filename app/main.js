@@ -68,11 +68,16 @@ const {
   edit: editMemory,
   remove: removeMemory,
   toggle: toggleMemory,
+  memoryCommand,
+  forget: forgetMemory,
+  promptMemories,
 } = require("./memories");
 const { Dictation } = require("./dictation");
 const { VoiceEdit } = require("./voice-edit");
 const { tts } = require("./tts");
 const { makeMCP } = require("./mcp");
+const { mcpRequest, runMcpRequest } = require("./mcp-route");
+const { localAsk } = require("./assistant/research");
 const { Subscription, Server } = require("./codex");
 const { OpenRouter, catalog } = require("./openrouter");
 const { TrustedRouter, trustedRouterModels } = require("./trustedrouter");
@@ -405,7 +410,7 @@ function settings() {
     dictationHotkey: config.dictationHotkey || "",
     dictationVocabulary: config.dictationVocabulary || {},
     spokenReplies: config.spokenReplies === true,
-    mcpServers: config.mcpServers || [],
+    mcpServers: mcp?.servers || [],
     memories: loadMemories(app.getPath("userData")),
     shareMemories: config.shareMemories === true,
     onboarded: onboarded(config, localModelsOnly),
@@ -595,6 +600,9 @@ function stop(message = "") {
   clearTimeout(escapeTimer);
   cancel();
   tts.stop();
+  // Esc also drops a dictation in progress; nothing is typed.
+  if (dictation?.recording) bar?.webContents.send("ui", "dictate", false);
+  dictation?.cancel();
   live?.close();
   live = null;
   // Ends GNOME's screen sharing. Only a new command or voice session opens it.
@@ -641,9 +649,9 @@ function finish(message) {
   ui("busy", false);
   island?.state(voice ? "listening" : "idle");
   // Speak short answers aloud when spoken replies are enabled.
-  if (!voice && config.spokenReplies && message && message.length < 200) {
+  tts.enabled = config.spokenReplies === true;
+  if (!voice && tts.enabled && message && message.length < 200)
     tts.speak(message);
-  }
   if (!voice) {
     if (!numbers.active) globalShortcut.unregister("Escape");
     ui("release");
@@ -1136,7 +1144,7 @@ function connect() {
     // provider they are only added when the user enabled shareMemories.
     memories:
       localModelsOnly || config.shareMemories === true
-        ? loadMemories(app.getPath("userData")).memories.map((m) => m.text)
+        ? promptMemories(app.getPath("userData"))
         : [],
     cancel,
     shortcuts,
@@ -1152,27 +1160,6 @@ function connect() {
         share && (config.shareControls === true || localModelsOnly),
       ),
     point: (text) => guard.point(text, config.language),
-    // Windows UI Automation fast path: before falling back to vision, check
-    // whether the request names a control already visible in the accessibility
-    // tree. If so, click it directly without sending a screenshot to the model.
-    namedControl: async (text) => {
-      const match =
-        /^(?:click|press|tap)\s+(?:the\s+)?(.{1,60}?)\s*(?:button|control|menu item)?\s*[.?]?$/i.exec(
-          String(text || ""),
-        );
-      if (!match) return null;
-      const name = match[1].trim().toLowerCase();
-      if (!name) return null;
-      try {
-        const items = await guard.map();
-        const item = items.find(
-          (it) => it.role === "button" && it.name.toLowerCase() === name,
-        );
-        return item ? { action: "click", x: item.x, y: item.y } : null;
-      } catch {
-        return null;
-      }
-    },
     partial: (text) => ui("partial", text),
     numbers: (text) => {
       const command = numberCommand(text, numbers.active, config.language);
@@ -1321,7 +1308,7 @@ setupHandler("save", (_, prefs) => {
     next.dictationVocabulary = prefs.dictationVocabulary;
   if (typeof prefs.spokenReplies === "boolean")
     next.spokenReplies = prefs.spokenReplies;
-  if (Array.isArray(prefs.mcpServers)) next.mcpServers = prefs.mcpServers;
+
   if (prefs.provider === "openrouter") {
     const entry = routerList?.find((m) => m.id === prefs.model);
     next.routerAudio = entry?.audio ?? prefs.model === defaults.openrouter;
@@ -1330,6 +1317,7 @@ setupHandler("save", (_, prefs) => {
   fs.writeFileSync(configPath, JSON.stringify(next), { mode: 0o600 });
   config = next;
   stop();
+  setupDictation();
   return settings();
 });
 setupHandler("memoriesList", () => loadMemories(app.getPath("userData")));
@@ -1353,38 +1341,17 @@ setupHandler("memoriesToggle", (_, enabled) => {
   stop();
   return { enabled: on };
 });
-setupHandler("voiceEditDetect", (_, text) => {
-  if (!voiceEdit) return null;
-  return voiceEdit.detect(text);
-});
-setupHandler("voiceEditEdit", async (_, input) => {
-  if (!voiceEdit) throw Error("Voice edit is not available.");
-  return voiceEdit.edit(input);
-});
-setupHandler("voiceEditApprove", async () => {
-  if (!voiceEdit) throw Error("No pending voice edit.");
-  return voiceEdit.approve();
-});
-setupHandler("voiceEditCancel", () => {
-  if (voiceEdit) voiceEdit.cancel();
-  return null;
-});
 setupHandler("mcpList", async () => {
   if (!mcp) return [];
   return mcp.list();
 });
 setupHandler("mcpConfigure", async (_, servers) => {
   if (!mcp) throw Error("MCP client is not available.");
-  mcp.configure(servers);
-  return null;
+  return mcp.configure(servers);
 });
 setupHandler("mcpMarkSafe", async (_, { server, tool, safe }) => {
   if (!mcp) throw Error("MCP client is not available.");
   return mcp.markSafe(server, tool, safe === true);
-});
-setupHandler("mcpCall", async (_, { server, tool, args }) => {
-  if (!mcp) throw Error("MCP client is not available.");
-  return mcp.call(server, tool, args);
 });
 ipcMain.on("resize", (event, height, settings) => {
   if (
@@ -1653,22 +1620,31 @@ ipcMain.on("command", (event, input) => runCommand(event, input));
 // model. The click still runs through the normal approval review, so a wrong
 // match is cancelled before any input is sent. Returns null when no control
 // matches, so the caller falls through to the vision model.
-async function uiaNamedClick(input, language) {
-  const match = /^click (?:the )?(.+?)\s*[.!?]?$/i.exec(input.trim());
-  if (!match) return null;
-  const name = match[1].trim();
+async function uiaNamedClick(input) {
+  const match = /^click (?:on )?(?:the )?(.{1,80}?)\s*[.!?]?$/i.exec(
+    input.trim(),
+  );
+  const name = match?.[1].trim();
   if (!name) return null;
+  // Finding the control: any failure means "no match", and the vision model
+  // takes the request instead. Nothing has been pressed yet.
+  let item;
   try {
-    const items = await guard.map();
-    if (guard.signal.aborted) return null;
-    const item = findLabel(items, { label: name });
-    if (!item) return null;
+    item = findLabel(await guard.map(), { label: name });
+    if (!item || guard.signal.aborted) return null;
     await guard.select(item);
     if (guard.signal.aborted) return null;
-    const result = await act([{ action: "click", x: item.x, y: item.y }]);
-    return result || tr("Done");
   } catch {
     return null;
+  }
+  // From here the click is this request's answer. A cancel or a failure is
+  // reported, never passed on to the model to try again.
+  try {
+    return (
+      (await act([{ action: "click", x: item.x, y: item.y }])) || tr("Done")
+    );
+  } catch (e) {
+    return tr(e.message);
   }
 }
 // SIDPILOT_DEBUG=1 prints each command's route and result to stderr.
@@ -1711,6 +1687,114 @@ function parseDictationHotkey(hotkey) {
     if (typeof code === "number") codes.push(code);
   }
   return codes;
+}
+// The connection reads memories when it starts. Outside a voice session or
+// a task, start a fresh one on the next request so a change applies at once.
+function reconnectSoon() {
+  if (voice || busy) return;
+  live?.close();
+  live = null;
+}
+function memoryReply({ kind, text }) {
+  const userData = app.getPath("userData");
+  try {
+    const data = loadMemories(userData);
+    if (kind === "list") {
+      if (!data.enabled)
+        return tr("Memory is off. Turn it on in Settings › Options.");
+      if (!data.memories.length) return tr("I don’t have anything saved yet.");
+      return (
+        tr("Here’s what I remember:") +
+        "\n" +
+        data.memories.map((m) => "- " + m.text).join("\n")
+      );
+    }
+    if (kind === "forget") {
+      const removed = forgetMemory(userData, text);
+      reconnectSoon();
+      return removed ? tr("Forgotten.") : tr("I don’t have that saved.");
+    }
+    if (!data.enabled)
+      return tr("Memory is off. Turn it on in Settings › Options.");
+    addMemory(userData, text);
+    reconnectSoon();
+    return tr("Got it. I’ll remember that.");
+  } catch (e) {
+    return tr(e.message);
+  }
+}
+
+// The local model for quick text jobs (dictation cleanup, voice edits, MCP
+// picks): the same one the island uses. Never a cloud provider.
+function quickModel() {
+  if (process.env.SIDPILOT_SMALL_BASE_URL)
+    return {
+      baseUrl: process.env.SIDPILOT_SMALL_BASE_URL,
+      model: process.env.SIDPILOT_SMALL_MODEL || "qwen3.5-2b",
+    };
+  if (smallServer) return { baseUrl: smallServer.baseUrl, model: "qwen3.5-2b" };
+  if (visionServer)
+    return { baseUrl: visionServer.baseUrl, model: localVisionModel };
+  return { baseUrl: "http://127.0.0.1:8092/v1", model: "qwen3.5-2b" };
+}
+
+// Replace or Cancel on a voice edit's preview, pressed in the island.
+async function voiceEditAnswer(apply) {
+  if (!voiceEdit) return;
+  if (!apply) return voiceEdit.cancel();
+  if (busy || reviewing())
+    return status(tr("Paused · Another action is pending."));
+  const token = epoch;
+  try {
+    const done = await voiceEdit.approve({ signal: guard.signal });
+    if (token === epoch) status(done);
+  } catch (e) {
+    if (token === epoch) status(tr(e.message));
+  }
+}
+// Dictation mode: a separate configurable hotkey records speech and types
+// the cleaned-up transcript into the focused field. Windows only, off by
+// default. Settings can turn it on, off or change the key without a restart.
+let dictationPoll = null;
+function setupDictation() {
+  clearInterval(dictationPoll);
+  dictationPoll = null;
+  dictation?.cancel();
+  dictation = null;
+  bar?.webContents.send("ui", "dictate", false);
+  const keys = parseDictationHotkey(config.dictationHotkey);
+  if (process.platform !== "win32" || !config.dictationEnabled || !keys.length)
+    return;
+  dictation = new Dictation({
+    userData: app.getPath("userData"),
+    request: fetch,
+    act: (steps, localOnly) => act(steps, !!localOnly),
+    appFocused,
+    tr,
+    language: languageCode(config.language),
+    vocabulary: config.dictationVocabulary,
+    smallModel: quickModel(),
+  });
+  const current = dictation;
+  let held = false;
+  dictationPoll = setInterval(() => {
+    if (dictation !== current) return;
+    const down = keys.every((code) => driver.keyHeld(code));
+    if (down && !held) {
+      held = true;
+      // Never record over a voice session, a review or a running task.
+      if (voice || busy || reviewing()) return;
+      current.start();
+      status(tr("Dictating…"));
+      bar?.webContents.send("ui", "dictate", true);
+    } else if (!down && held) {
+      held = false;
+      if (!current.recording) return;
+      bar?.webContents.send("ui", "dictate", false);
+      status("");
+      current.stop().catch((e) => status(tr(e.message)));
+    }
+  }, 30);
 }
 async function runCommand(event, input) {
   if (typeof input !== "string" || !input.trim()) return;
@@ -1763,6 +1847,47 @@ async function runCommand(event, input) {
   // is only the fallback. Folders keep the local command.
   const openApp =
     step?.action === "open" && !folders.includes(step.text) && !!island;
+  // "Remember that my editor is VS Code", "what do you remember about me",
+  // "forget my editor". Kept in memories.json on this computer only.
+  const remembering = !direct && !saved && !step && memoryCommand(input);
+  if (remembering) return finish(memoryReply(remembering));
+  // "use <MCP server> to …": the local model picks the tool, the person
+  // approves the exact call, the result is shown as text.
+  if (!direct && !saved && !step && mcp && mcpRequest(input, mcp.servers)) {
+    const token = epoch;
+    busy = true;
+    ui("busy", true);
+    watchEscape();
+    status(tr("Asking the MCP server…"));
+    const { baseUrl, model } = quickModel();
+    let reply;
+    try {
+      reply = await runMcpRequest({
+        mcp,
+        ask: localAsk({ baseUrl, model, request: fetch }),
+        input,
+        signal: guard.signal,
+        tr,
+      });
+    } catch (e) {
+      reply = tr(e.message);
+    }
+    if (token === epoch) finish(reply);
+    return;
+  }
+  // Voice-edit the selection ("make this shorter", "fix the grammar"):
+  // checked before the assistant so a chat model never answers it instead.
+  // The rewrite is only previewed; Replace in the island types it.
+  if (!direct && !saved && !step && voiceEdit?.detect(input)) {
+    const token = epoch;
+    try {
+      status(tr("Rewriting the selection…"));
+      await voiceEdit.edit(input, { signal: guard.signal });
+    } catch (e) {
+      if (token === epoch) status(tr(e.message));
+    }
+    return;
+  }
   if (!direct && !saved && (!step || openApp) && island) {
     const token = epoch;
     busy = true;
@@ -1779,24 +1904,6 @@ async function runCommand(event, input) {
     busy = false;
     ui("busy", false);
     globalShortcut.unregister("Escape");
-    // Voice-edit the selection: "make it shorter", "make it more formal",
-    // "fix the grammar". The preview is shown in the island; the user
-    // approves or cancels via IPC.
-    if (!rest && voiceEdit) {
-      const mode = voiceEdit.detect(input);
-      if (mode) {
-        const token = epoch;
-        try {
-          await voiceEdit.edit(input);
-          if (token !== epoch) return;
-          // Preview shown: user approves via voiceEditApprove IPC handler.
-          return;
-        } catch (e) {
-          if (token === epoch) status(tr(e.message));
-          return;
-        }
-      }
-    }
     if (rest) {
       // The assistant did the start ("open claude"); the screen agent does
       // the rest, told what already happened.
@@ -1877,7 +1984,7 @@ async function runCommand(event, input) {
         !saved &&
         !teaching
       ) {
-        const fast = await uiaNamedClick(input, config.language);
+        const fast = await uiaNamedClick(input);
         if (token !== epoch) return;
         if (fast !== null) {
           finish(fast);
@@ -2098,6 +2205,7 @@ else
               : null,
           onOpen: show,
           onSettings: openSettingsWindow,
+          onEdit: (apply) => voiceEditAnswer(apply),
           // Typed into the island: hand the keyboard back to the window the
           // person was in, then run it like a bar command.
           onAsk: (text) => {
@@ -2122,58 +2230,47 @@ else
     // Voice-edit the selection: "make it shorter", "make it more formal",
     // "fix the grammar". Rewrites the clipboard selection with the local
     // small model and previews it in the island reading view.
-    if (island) {
+    if (island && process.platform === "win32" && driver.press) {
+      const { frontProgram } = require("./window-control");
       voiceEdit = new VoiceEdit({
-        userData: app.getPath("userData"),
         request: fetch,
         pressKeys: (keys) => driver.press(keys),
         act: (steps, localOnly) => act(steps, !!localOnly),
         appFocused,
+        frontProgram,
+        activeWindow: () => driver.active(),
+        clipboard,
         tr,
-        language: languageCode(config.language),
-        showPreview: (text) => {
-          island.widgets.reply = text;
-          island.widgets.focus = "reply";
-          island.widgets.changed("reply");
-        },
+        showPreview: (text) => island.widgets.showEdit(text),
+        smallModel: quickModel(),
+        endPreview: () => island.widgets.endEdit(),
       });
     }
     // MCP client: local stdio servers whose tools are available to the screen
     // agent and assistant. Every tool call goes through review unless safe.
-    mcp = makeMCP(app.getPath("userData"));
-    // Dictation mode: a separate configurable hotkey records speech and types
-    // the cleaned-up transcript into the focused field. Windows only.
-    if (process.platform === "win32" && config.dictationEnabled) {
-      dictation = new Dictation({
-        userData: app.getPath("userData"),
-        request: fetch,
-        act: (steps, localOnly) => act(steps, !!localOnly),
-        appFocused,
-        tr,
-        language: languageCode(config.language),
-      });
-      const dictationKeys = parseDictationHotkey(config.dictationHotkey);
-      let dictationHeld = false;
-      const dictationPoll = setInterval(() => {
-        if (!dictation || !dictationKeys.length) return;
-        const held = dictationKeys.every((code) => driver.keyHeld(code));
-        if (held && !dictationHeld) {
-          dictationHeld = true;
-          dictation.start();
-          status(tr("Dictating…"));
-          bar?.webContents.send("ui", "dictate", true);
-        } else if (!held && dictationHeld) {
-          dictationHeld = false;
-          status("");
-          bar?.webContents.send("ui", "dictate", false);
-          dictation
-            .stop()
-            .then(() => {})
-            .catch((e) => status(e.message));
-        }
-      }, 30);
-      process.on("exit", () => clearInterval(dictationPoll));
-    }
+    // A tool that isn't marked "run without asking" waits for this dialog.
+    // Cancel is the default; only the person's click runs it.
+    mcp = makeMCP(app.getPath("userData"), {
+      approve: async ({ server, tool, args }) => {
+        const detail = JSON.stringify(args, null, 2);
+        const { response } = await dialog.showMessageBox({
+          type: "question",
+          buttons: [tr("Cancel"), tr("Run")],
+          defaultId: 0,
+          cancelId: 0,
+          noLink: true,
+          title: "SidPilot",
+          message: tr("Run the MCP tool {tool} from {server}?", {
+            tool,
+            server,
+          }),
+          detail: detail.length > 1500 ? detail.slice(0, 1500) + "…" : detail,
+        });
+        return response === 1;
+      },
+    });
+    app.on("will-quit", () => mcp?.stop());
+    setupDictation();
     if (process.platform === "win32")
       stopActiveWatch = watchActiveWindow(bar, () => {
         previous = driver.active();

@@ -3,8 +3,9 @@
 const { spawn: spawnChildProcess } = require("node:child_process");
 
 class TTS {
-  constructor({ run = spawnChildProcess } = {}) {
+  constructor({ run = spawnChildProcess, platform = process.platform } = {}) {
     this.run = run;
+    this.platform = platform;
     this.child = null;
     this.enabled = false;
     this.speaking = false;
@@ -19,9 +20,12 @@ class TTS {
         "-NoProfile",
         "-NonInteractive",
         "-Command",
+        // Text arrives as data on stdin, one reply per line, and is never
+        // part of the command. $input has no ReadLine(); Console.In does.
         "Add-Type -AssemblyName System.Speech;" +
           " $s = New-Object System.Speech.Synthesis.SpeechSynthesizer;" +
-          " while(($line = $input.ReadLine()) -ne $null) { $s.Speak($line) }",
+          " $r = [Console]::In;" +
+          " while (($line = $r.ReadLine()) -ne $null) { $s.Speak($line) }",
       ],
       { stdio: ["pipe", "ignore", "ignore"] },
     );
@@ -37,11 +41,15 @@ class TTS {
 
   // Speak text if enabled. Only short answers should use this.
   speak(text) {
-    if (!this.enabled || !text || !text.trim()) return;
+    const line = String(text ?? "")
+      .replace(/[\u0000-\u001f\u007f]+/g, " ")
+      .trim();
+    if (!this.enabled || !line || this.platform !== "win32") return;
     this.start();
+    if (!this.child) return;
     this.speaking = true;
     try {
-      this.child.stdin.write(text.trim() + "\n");
+      this.child.stdin.write(line + "\n");
     } catch {
       this.child = null;
       this.speaking = false;

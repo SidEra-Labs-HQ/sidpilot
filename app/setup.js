@@ -187,161 +187,227 @@ function tabs(name) {
 for (const tab of ["Connection", "Permissions", "Options"])
   $("tab" + tab).onclick = () => tabs(tab);
 
+// Electron has no prompt() or confirm(): edits happen in place and a
+// delete or remove asks for a second click on the same button.
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  Object.assign(node, props);
+  node.append(...children);
+  return node;
+}
+function confirmButton(label, sure, run) {
+  const button = el("button", { type: "button", textContent: tr(label) });
+  let armed = false;
+  button.onclick = async () => {
+    if (!armed) {
+      armed = true;
+      button.textContent = tr(sure);
+      setTimeout(() => {
+        armed = false;
+        button.textContent = tr(label);
+      }, 4000);
+      return;
+    }
+    button.disabled = true;
+    await run();
+  };
+  return button;
+}
+
+let mcpServers = null;
 async function renderMemories() {
-  const data = await sky.invoke("memoriesList");
-  const enabled = data && data.enabled;
-  const memories = data && data.memories ? data.memories : [];
-  $("memoriesEnabled").checked = !!enabled;
+  let data;
+  try {
+    data = await sky.invoke("memoriesList");
+  } catch (e) {
+    warning(tr(message(e)));
+    data = null;
+  }
+  const enabled = !!data?.enabled;
+  const memories = Array.isArray(data?.memories) ? data.memories : [];
+  $("memoriesRow").hidden = false;
+  $("memoriesEnabled").checked = enabled;
+  $("memoriesShare").checked = !!prefs.shareMemories;
+  $("memoriesShareRow").hidden = $("memoriesShareHint").hidden = !enabled;
+  $("memoriesList").hidden = !enabled;
   $("memoriesEnabled").onchange = async () => {
-    const on = await sky.invoke("memoriesToggle", $("memoriesEnabled").checked);
-    $("memoriesEnabled").checked = on;
-    $("memoriesShareRow").hidden = !on;
-    $("memoriesList").hidden = !on;
+    try {
+      await sky.invoke("memoriesToggle", $("memoriesEnabled").checked);
+    } catch (e) {
+      warning(tr(message(e)));
+    }
     renderMemories();
   };
-  $("memoriesShare").checked = !!prefs.shareMemories;
-  $("memoriesRow").hidden = false;
-  $("memoriesShareRow").hidden = !enabled;
-  $("memoriesList").hidden = !enabled;
-  const list = $("memoriesItems");
-  list.replaceChildren();
-  for (const m of memories) {
-    const li = document.createElement("li");
-    li.style.display = "flex";
-    li.style.alignItems = "center";
-    li.style.gap = "8px";
-    li.style.marginBottom = "6px";
-    const text = document.createElement("span");
-    text.textContent = m.text;
-    text.style.flex = "1";
-    text.style.overflow = "hidden";
-    text.style.textOverflow = "ellipsis";
-    text.style.whiteSpace = "nowrap";
-    const editBtn = document.createElement("button");
-    editBtn.textContent = "Edit";
-    editBtn.type = "button";
-    editBtn.onclick = () => editMemory(m.id, m.text);
-    const delBtn = document.createElement("button");
-    delBtn.textContent = "Delete";
-    delBtn.type = "button";
-    delBtn.onclick = () => deleteMemory(m.id);
-    li.append(text, editBtn, delBtn);
-    list.append(li);
+  const items = $("memoriesItems");
+  items.replaceChildren();
+  for (const memory of memories) {
+    const text = el("span", {
+      className: "memoryText",
+      textContent: memory.text,
+    });
+    const edit = el("button", { type: "button", textContent: tr("Edit") });
+    const remove = confirmButton("Delete", "Delete?", async () => {
+      try {
+        await sky.invoke("memoriesDelete", memory.id);
+      } catch (e) {
+        warning(tr(message(e)));
+      }
+      renderMemories();
+    });
+    const row = el("li", { className: "memory" }, text, edit, remove);
+    edit.onclick = () => {
+      const field = el("input", { value: memory.text, maxLength: 500 });
+      const save = el("button", { type: "button", textContent: tr("Save") });
+      const back = el("button", { type: "button", textContent: tr("Cancel") });
+      save.onclick = async () => {
+        const next = field.value.trim();
+        if (!next || next === memory.text) return renderMemories();
+        try {
+          await sky.invoke("memoriesEdit", { id: memory.id, text: next });
+          renderMemories();
+        } catch (e) {
+          warning(tr(message(e)));
+        }
+      };
+      back.onclick = () => renderMemories();
+      field.onkeydown = (e) => {
+        if (e.key === "Enter") save.click();
+        if (e.key === "Escape") back.click();
+      };
+      row.replaceChildren(field, save, back);
+      field.focus();
+    };
+    items.append(row);
   }
   const input = $("memoryText");
   input.value = "";
-  const addBtn = $("memoryAdd");
-  addBtn.onclick = async () => {
+  $("memoryAdd").onclick = async () => {
     const text = input.value.trim();
     if (!text) return;
     try {
       await sky.invoke("memoriesAdd", text);
-      input.value = "";
       renderMemories();
     } catch (e) {
       warning(tr(message(e)));
     }
   };
-  input.onkeypress = (e) => {
-    if (e.key === "Enter") addBtn.click();
+  input.onkeydown = (e) => {
+    if (e.key === "Enter") $("memoryAdd").click();
   };
 
-  // Dictation mode UI
-  const dtEnabled = prefs && prefs.dictationEnabled;
-  $("dictationEnabled").checked = !!dtEnabled;
-  $("dictationEnabled").onchange = async () => {
-    const on = $("dictationEnabled").checked;
-    $("dictationHotkeyRow").hidden = !on;
-    $("dictationHotkeyHint").hidden = !on;
-  };
-  $("dictationHotkey").value =
-    prefs && prefs.dictationHotkey ? prefs.dictationHotkey : "";
+  // Dictation
+  const dictating = !!prefs.dictationEnabled;
+  $("dictationRow").hidden = false;
+  $("dictationEnabled").checked = dictating;
+  $("dictationHotkey").value = prefs.dictationHotkey || "";
   $("dictationVocabulary").value =
-    prefs && prefs.dictationVocabulary
+    prefs.dictationVocabulary && Object.keys(prefs.dictationVocabulary).length
       ? JSON.stringify(prefs.dictationVocabulary, null, 2)
       : "";
-  $("dictationRow").hidden = false;
-  $("dictationHotkeyRow").hidden = !dtEnabled;
-  $("dictationHotkeyHint").hidden = !dtEnabled;
+  $("dictationHotkeyRow").hidden = $("dictationHotkeyHint").hidden = !dictating;
+  $("dictationEnabled").onchange = () => {
+    const on = $("dictationEnabled").checked;
+    $("dictationHotkeyRow").hidden = $("dictationHotkeyHint").hidden = !on;
+    if (on && !$("dictationHotkey").value)
+      $("dictationHotkey").value = "ctrl+alt+d";
+  };
 
-  // Spoken replies UI
+  // Spoken replies (Windows speech)
+  $("spokenRepliesRow").hidden = prefs.platform !== "win32";
   $("spokenReplies").checked = !!prefs.spokenReplies;
-  $("spokenRepliesRow").hidden = false;
 
-  // MCP servers UI
-  $("mcpRow").hidden = false;
-  window.__mcpServers = prefs.mcpServers || [];
+  // MCP servers: kept in their own file by the main process.
+  if (!mcpServers)
+    mcpServers = Array.isArray(prefs.mcpServers) ? prefs.mcpServers : [];
+  renderMcp();
+}
+
+function renderMcp() {
   const list = $("mcpList");
   list.replaceChildren();
-  for (const s of window.__mcpServers) {
-    const div = document.createElement("div");
-    div.style.display = "flex";
-    div.style.alignItems = "center";
-    div.style.gap = "8px";
-    div.style.marginBottom = "4px";
-    div.textContent = `${s.name}: ${s.command} ${(s.args || []).join(" ")}`;
-    const btn = document.createElement("button");
-    btn.textContent = "Remove";
-    btn.type = "button";
-    btn.onclick = () => removeMCPServer(s.name);
-    div.append(btn);
-    list.append(div);
+  for (const server of mcpServers) {
+    const label = el("span", {
+      className: "memoryText",
+      textContent: `${server.name}: ${server.command} ${(server.args || []).join(" ")}`,
+    });
+    const tools = el("button", { type: "button", textContent: tr("Tools") });
+    const box = el("div", { className: "mcpTools" });
+    tools.onclick = async () => {
+      tools.disabled = true;
+      box.replaceChildren(el("p", { textContent: tr("Starting the server…") }));
+      try {
+        const found = (await sky.invoke("mcpList")).find(
+          (s) => s.name === server.name,
+        );
+        box.replaceChildren();
+        if (!found?.tools?.length)
+          box.append(
+            el("p", { textContent: tr("No tools found. Check the command.") }),
+          );
+        for (const tool of found?.tools || []) {
+          const check = el("input", { type: "checkbox", checked: !!tool.safe });
+          check.onchange = async () => {
+            try {
+              check.checked = await sky.invoke("mcpMarkSafe", {
+                server: server.name,
+                tool: tool.name,
+                safe: check.checked,
+              });
+            } catch (e) {
+              check.checked = !check.checked;
+              warning(tr(message(e)));
+            }
+          };
+          box.append(
+            el(
+              "label",
+              { className: "row", title: tool.description || "" },
+              `${tool.name} · ${tr("run without asking")}`,
+              check,
+            ),
+          );
+        }
+      } catch (e) {
+        box.replaceChildren();
+        warning(tr(message(e)));
+      }
+      tools.disabled = false;
+    };
+    const remove = confirmButton("Remove", "Remove?", async () => {
+      await configureMcp(mcpServers.filter((s) => s.name !== server.name));
+    });
+    list.append(el("div", { className: "memory" }, label, tools, remove), box);
   }
   $("mcpAdd").onclick = async () => {
     const name = $("mcpName").value.trim();
     const command = $("mcpCommand").value.trim();
-    let args = [];
+    let args;
     try {
       args = JSON.parse($("mcpArgs").value.trim() || "[]");
     } catch {
-      warning(tr("Invalid JSON for MCP args."));
-      return;
+      args = null;
     }
-    if (!name || !command) return;
-    window.__mcpServers = [...window.__mcpServers, { name, command, args }];
-    try {
-      await sky.invoke("mcpConfigure", window.__mcpServers);
-      $("mcpName").value = "";
-      $("mcpCommand").value = "";
-      $("mcpArgs").value = "";
-      renderMemories();
-    } catch (e) {
-      warning(tr(message(e)));
-    }
+    if (!Array.isArray(args) || args.some((a) => typeof a !== "string"))
+      return warning(
+        tr('Args must be a JSON list of strings, like ["server.js"].'),
+      );
+    if (!name || !command) return warning(tr("Add a name and a command."));
+    if (mcpServers.some((s) => s.name === name))
+      return warning(tr("A server with that name already exists."));
+    if (await configureMcp([...mcpServers, { name, command, args }]))
+      $("mcpName").value = $("mcpCommand").value = $("mcpArgs").value = "";
   };
 }
 
-async function removeMCPServer(name) {
-  if (!confirm(tr("Remove this MCP server?"))) return;
-  window.__mcpServers = (window.__mcpServers || []).filter(
-    (s) => s.name !== name,
-  );
+async function configureMcp(next) {
   try {
-    await sky.invoke("mcpConfigure", window.__mcpServers);
-    renderMemories();
+    mcpServers = await sky.invoke("mcpConfigure", next);
+    renderMcp();
+    return true;
   } catch (e) {
     warning(tr(message(e)));
-  }
-}
-
-async function editMemory(id, current) {
-  const text = prompt(tr("Edit memory"), current);
-  if (text === null || text.trim() === current.trim()) return;
-  try {
-    await sky.invoke("memoriesEdit", { id, text: text.trim() });
-    renderMemories();
-  } catch (e) {
-    warning(tr(message(e)));
-  }
-}
-
-async function deleteMemory(id) {
-  if (!confirm(tr("Delete this memory?"))) return;
-  try {
-    await sky.invoke("memoriesDelete", id);
-    renderMemories();
-  } catch (e) {
-    warning(tr(message(e)));
+    renderMcp();
+    return false;
   }
 }
 
@@ -935,6 +1001,20 @@ async function save(listen) {
     tabs("Permissions");
     return;
   }
+  let vocabulary = {};
+  try {
+    vocabulary = JSON.parse($("dictationVocabulary").value.trim() || "{}");
+    if (
+      !vocabulary ||
+      typeof vocabulary !== "object" ||
+      Array.isArray(vocabulary)
+    )
+      throw Error();
+  } catch {
+    tabs("Options");
+    warning(tr('Custom vocabulary must be JSON like {"vscode": "VS Code"}.'));
+    return;
+  }
   const start = listen && canSpeak() && (!remove || !!$("key").value.trim());
   if (start) {
     await checkAccess(["input", "screen", "mic"]);
@@ -960,16 +1040,9 @@ async function save(listen) {
       dictationEnabled:
         !$("dictationRow").hidden && $("dictationEnabled").checked,
       dictationHotkey: $("dictationHotkey").value.trim(),
-      dictationVocabulary: (() => {
-        try {
-          return JSON.parse($("dictationVocabulary").value || "{}");
-        } catch {
-          return {};
-        }
-      })(),
+      dictationVocabulary: vocabulary,
       spokenReplies:
         !$("spokenRepliesRow").hidden && $("spokenReplies").checked,
-      mcpServers: window.__mcpServers || prefs.mcpServers || [],
       autoListen: canSpeak() && $("autoListen").checked && (!first || start),
     });
     applyLanguage(prefs);

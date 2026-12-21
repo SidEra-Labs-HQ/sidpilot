@@ -65,6 +65,8 @@ function start({
   onAsk = () => {},
   onSettings = () => {},
   ownCommand = () => false,
+  // Replace (true) or Cancel (false) on a voice edit's preview.
+  onEdit = () => {},
   smallModel = {},
 }) {
   const { BrowserWindow, ipcMain, shell, app } = electron;
@@ -419,7 +421,9 @@ function start({
     else if (data.type === "dismissTimer" && Number.isInteger(data.id))
       widgets.dismissTimer(data.id);
     else if (data.type === "dismissAlert") widgets.dismissAlert();
-    else if (data.type === "copy") {
+    else if (data.type === "editApply" || data.type === "editCancel") {
+      if (widgets.editPending) onEdit(data.type === "editApply");
+    } else if (data.type === "copy") {
       const text = widgets.copyText();
       if (text) electron.clipboard?.writeText(text);
     } else if (

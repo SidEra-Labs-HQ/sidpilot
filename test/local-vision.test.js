@@ -341,7 +341,7 @@ test("LocalVision imageSide defaults to 768 and is overridable via env", async (
   }
 });
 
-test("LocalVision caches an identical request body and does not re-call the model", async () => {
+test("LocalVision asks the model once per step and never reuses an old answer", async () => {
   let calls = 0;
   const { client, errors, done } = setup(
     {
@@ -361,7 +361,7 @@ test("LocalVision caches an identical request body and does not re-call the mode
   await client.ask("describe");
   assert.equal(calls, 1);
   assert.equal(done[0], "Done");
-  assert.ok(client._lastBody != null);
-  assert.ok(client._lastContent != null);
+  // A reused answer would replay its clicks; every step asks afresh.
+  assert.equal(client._lastContent, undefined);
   assert.deepEqual(errors, []);
 });

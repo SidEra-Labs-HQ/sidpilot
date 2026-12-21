@@ -197,40 +197,50 @@ On a 4-core laptop CPU with no usable GPU (i7-6820HQ), quick requests take about
 
 Grade it on 50 everyday requests with `node scripts/eval-daily.js --small` (add `--research` for one live research task).
 
-### Local memory
+### Memory
 
-SidPilot remembers facts you tell it ("my editor is VS Code", "my name is…") in a local JSON file
-(`memories.json` in the user data folder). Open Settings → Preferences to view, edit, delete or turn off
-memories. Memories are added to the model prompt so SidPilot remembers them across sessions.
+Say or type "remember that my editor is VS Code" and SidPilot keeps it in `memories.json` in the user data
+folder. "What do you remember about me?" lists them; "forget my editor" removes the ones that match.
+"Remember to…" and anything with a time ("remember that I have a call at 5") is still a reminder. Settings
+→ Options shows every memory, with Edit, Delete and an off switch.
 
-In local-only mode memories never go to a cloud provider. With a cloud provider they are only sent if you
-enable "Share memories with cloud" in Settings. Secrets and card numbers are never stored.
+Memories are added to the model's instructions. With Built-in AI or another local model they stay on this
+PC. A cloud connection only gets them when "Share memories with cloud" is on (off by default). Anything that
+looks like a key or a card number is refused, and memory never stores what's on screen by itself.
 
-### Dictation mode
+### Dictation
 
-A separate configurable hotkey (off by default) records speech, transcribes it with local Whisper,
-cleans it up with the local small model (filler words, punctuation, custom vocabulary), and types it into
-the focused text field. Uses the existing typing path with focus and secret checks. Never types into
-SidPilot's own windows or a password field. Configure the hotkey and custom replacements in Settings.
+Turn on Dictation in Settings → Options (off by default; Windows) and pick a key, such as `ctrl+alt+d`. Hold
+it, speak, and let go: local Whisper writes down what you said, the local model removes "um", "uh" and fixes
+punctuation, and the words are typed where your cursor is. Custom vocabulary (`{"vscode": "VS Code"}`) is
+applied after the cleanup, whole words only. Before typing, SidPilot asks Windows UI Automation whether the
+focused field is a password box; if it is, or the check can't tell, nothing is typed. It never types into
+SidPilot's own windows, and Esc drops a dictation in progress.
 
-### Voice-edit the selection
+### Edit the selected text
 
-Select text and say "make it shorter", "make it more formal" or "fix the grammar". SidPilot copies the
-selection, rewrites it with the local small model, and shows a preview in the island reading view. Replace
-the text only after you approve; the clipboard is put back afterwards. Same allowed-app rules as document
-summaries (browser, PDF reader, Notepad, Word, WordPad).
+Select text in a browser, PDF reader, Notepad, WordPad or Word and say "make this shorter", "make it more
+formal", "make it friendlier", "expand this" or "fix the grammar". SidPilot copies the selection, puts your
+clipboard back at once, and shows the local model's rewrite in the island with **Replace** and **Cancel**.
+Nothing in the document changes until you press Replace, and then only in the same window, never in a
+password box. The preview stays until you answer. The request has to be about "this", "it" or the
+selection, so "find professional cameras" is still a normal request.
 
 ### Spoken replies
 
-Short answers can be read aloud with Windows' built-in speech. Off by default; enable "Speak short answers
-aloud" in Settings. Stop speaking with Esc or push-to-talk.
+"Speak short answers aloud" in Settings → Options (off by default) reads answers under 200 characters with
+Windows' built-in speech, on this PC. Esc or push-to-talk stops it.
 
-### MCP client
+### MCP servers
 
-Add local MCP servers (stdio) in Settings → Preferences. Their tools become available to the screen agent
-and the assistant. Every tool call goes through review unless you mark that tool as safe. Never pass API
-keys in tool arguments or logs. Documented in [SECURITY.md](SECURITY.md) as a new destination and
-permission.
+Add a local MCP server (stdio) in Settings → Options with a name, a command and its arguments as a JSON
+list, for example `npx` and `["-y", "@modelcontextprotocol/server-filesystem", "C:\\Notes"]`. **Tools**
+starts it and lists its tools. Then ask "use notes to find my shopping list": the local model picks one of
+that server's tools and its arguments, and SidPilot shows the exact call in a dialog where **Cancel** is the
+default. The result appears in the island as text; nothing in it is run or typed. Tick "run without asking"
+next to a tool only if you trust every call to it. Arguments that look like keys or card numbers are
+refused. Servers and those ticks are kept in `mcp-servers.json`; changing a server's command clears its
+ticks. The screen agent doesn't call MCP tools on its own yet.
 
 ## What SidEra Labs changed
 

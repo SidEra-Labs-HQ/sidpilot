@@ -237,3 +237,17 @@ test("a long answer opens the reading view whole; short ones stay a line", () =>
   w.say("Reading 3 pages about a very long topic name ".repeat(5), "research");
   assert.equal(changes.at(-1).focus, "research");
 });
+
+test("a voice edit preview ends on any new message, and endEdit closes it", () => {
+  const { Widgets } = require("../app/assistant/widgets");
+  const w = new Widgets();
+  w.showEdit("Short text.");
+  assert.equal(w.snapshot().edit, true);
+  assert.equal(w.snapshot().reply, "Short text.");
+  w.say("Opening Notepad");
+  assert.equal(w.snapshot().edit, false);
+  w.showEdit("Again.");
+  w.endEdit();
+  assert.equal(w.snapshot().edit, false);
+  assert.equal(w.editPending, false);
+});

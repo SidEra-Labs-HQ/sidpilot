@@ -171,3 +171,49 @@ test("memories.load starts fresh when no file exists", () => {
     teardown();
   }
 });
+
+test("memory commands: remember that, list, forget; reminders stay reminders", () => {
+  const { memoryCommand } = require("../app/memories");
+  assert.deepEqual(memoryCommand("Remember that my editor is VS Code."), {
+    kind: "add",
+    text: "my editor is VS Code",
+  });
+  assert.deepEqual(memoryCommand("remember I prefer dark mode"), {
+    kind: "add",
+    text: "I prefer dark mode",
+  });
+  assert.deepEqual(memoryCommand("what do you remember about me?"), {
+    kind: "list",
+  });
+  assert.deepEqual(memoryCommand("forget my editor"), {
+    kind: "forget",
+    text: "my editor",
+  });
+  for (const other of [
+    "remember to call mom",
+    "remind me to stretch in 10 minutes",
+    "remember that I have a meeting at 5",
+    "remember that the oven is on tonight",
+    "forget it",
+    "forget everything",
+    "open notepad",
+  ])
+    assert.equal(memoryCommand(other), null, other);
+});
+
+test("forget removes only matching memories; prompt memories respect the off switch", () => {
+  const fs = require("node:fs");
+  const os = require("node:os");
+  const path = require("node:path");
+  const m = require("../app/memories");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sidpilot-mem-"));
+  let n = 1;
+  const now = () => n++;
+  m.add(dir, "my editor is VS Code", { now });
+  m.add(dir, "my name is Sam", { now });
+  assert.equal(m.forget(dir, "EDITOR"), 1);
+  assert.equal(m.forget(dir, "nothing like this"), 0);
+  assert.deepEqual(m.promptMemories(dir), ["my name is Sam"]);
+  m.toggle(dir, false);
+  assert.deepEqual(m.promptMemories(dir), []);
+});

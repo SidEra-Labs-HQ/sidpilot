@@ -5,11 +5,23 @@
 // into SidPilot's own windows or a password field. Off by default.
 const { transcribe } = require("./local-services");
 const { secretIn } = require("./commands");
+const { assertNotPassword } = require("./focused-field");
 
 const WHISPER_TIMEOUT = 30000;
 
 class Dictation {
-  constructor({ userData, request = fetch, act, appFocused, tr, language }) {
+  constructor({
+    userData,
+    request = fetch,
+    act,
+    appFocused,
+    tr,
+    language,
+    vocabulary = {},
+    checkField = assertNotPassword,
+    smallModel = {},
+  }) {
+    this.smallModel = smallModel;
     this.userData = userData;
     this.request = request;
     this.act = act;
@@ -19,7 +31,8 @@ class Dictation {
     this.parts = [];
     this.recording = false;
     this.controller = null;
-    this.vocabulary = {};
+    this.vocabulary = cleanVocabulary(vocabulary);
+    this.checkField = checkField;
   }
 
   // Start recording microphone audio. Called when the dictation hotkey goes down.
@@ -72,14 +85,22 @@ class Dictation {
 
     // Clean up with the local small model: remove filler words, add
     // punctuation, apply custom vocabulary.
-    const cleaned = await this.cleanup(text, controller.signal);
+    const cleaned = replaceWords(
+      await this.cleanup(text, controller.signal),
+      this.vocabulary,
+    );
     if (!cleaned || controller.signal.aborted) return;
 
     // Never type secrets.
     const kind = secretIn(cleaned);
     if (kind) throw Error(this.tr("SidPilot won’t type {kind}.", { kind }));
 
-    // Type using the existing typing path (focus + secret checks).
+    // Never type into SidPilot's own windows or a password box. Both are
+    // checked again right before typing, after the model's wait.
+    if (this.appFocused && this.appFocused()) return;
+    await this.checkField();
+    if (controller.signal.aborted || this.appFocused?.()) return;
+    // The typing path binds the focused window and validates the text.
     await this.act([{ action: "type", text: cleaned }], true);
   }
 
@@ -94,8 +115,11 @@ class Dictation {
 
   async cleanup(text, signal) {
     const baseUrl =
-      process.env.SIDPILOT_SMALL_BASE_URL || "http://127.0.0.1:8092/v1";
-    const model = process.env.SIDPILOT_SMALL_MODEL || "qwen3.5-2b";
+      this.smallModel.baseUrl ||
+      process.env.SIDPILOT_SMALL_BASE_URL ||
+      "http://127.0.0.1:8092/v1";
+    const model =
+      this.smallModel.model || process.env.SIDPILOT_SMALL_MODEL || "qwen3.5-2b";
     const vocab = this.vocabulary || {};
     const vocabHint =
       Object.entries(vocab).length > 0
@@ -137,6 +161,35 @@ class Dictation {
   }
 }
 
+// Settings keep replacements as {"heard": "typed"}. Only short strings count.
+function cleanVocabulary(value) {
+  const out = {};
+  if (!value || typeof value !== "object" || Array.isArray(value)) return out;
+  for (const [from, to] of Object.entries(value).slice(0, 200))
+    if (
+      typeof to === "string" &&
+      from.trim() &&
+      from.length <= 60 &&
+      to.length <= 120
+    )
+      out[from.trim()] = to;
+  return out;
+}
+
+// Applied after the model's cleanup too, so a replacement holds even when
+// the small model ignores it. Whole words only, any case.
+function replaceWords(text, vocabulary) {
+  let out = String(text ?? "");
+  for (const [from, to] of Object.entries(vocabulary || {})) {
+    const escaped = from.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    out = out.replace(
+      new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, "giu"),
+      () => to,
+    );
+  }
+  return out;
+}
+
 function wave(data, rate = 24000) {
   const h = Buffer.alloc(44);
   h.write("RIFF");
@@ -154,4 +207,4 @@ function wave(data, rate = 24000) {
   return "data:audio/wav;base64," + Buffer.concat([data]).toString("base64");
 }
 
-module.exports = { Dictation };
+module.exports = { Dictation, replaceWords, cleanVocabulary };

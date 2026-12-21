@@ -661,3 +661,33 @@ test("a long reply shows as formatted, scrollable text with Copy and Close", () 
   close.fire("click");
   assert.equal(panel.hidden, true);
 });
+
+test("a voice edit preview offers Replace and Cancel and stays until answered", () => {
+  const island = loadIsland();
+  island.update({
+    widgets: snapshot({
+      focus: "reply",
+      message: "",
+      reply: "Short text.",
+      edit: true,
+    }),
+  });
+  const { panel, widget } = island.ids;
+  assert.equal(panel.hidden, false);
+  const buttons = widget
+    .find((e) => e.className === "tools")
+    .children.map((b) => b.text().trim());
+  assert.deepEqual(buttons, ["Cancel", "Replace"]);
+  // No timer closes it: only the person's answer does.
+  island.advance(600000);
+  assert.equal(panel.hidden, false);
+  const replace = widget.find(
+    (e) => e.tag === "button" && e.text().includes("Replace"),
+  );
+  replace.fire("click");
+  assert.deepEqual(island.sent.at(-1), { type: "editApply" });
+  widget
+    .find((e) => e.tag === "button" && e.text().includes("Cancel"))
+    .fire("click");
+  assert.deepEqual(island.sent.at(-1), { type: "editCancel" });
+});

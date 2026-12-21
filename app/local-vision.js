@@ -80,11 +80,6 @@ class LocalVision {
       this.frame = async (...args) =>
         shrinkImage(await rawFrame(...args), side);
     }
-    // Cache of the last serialized request body, so an identical prompt (for
-    // example after a correction that did not change the screen) is not
-    // re-sent to the local model.
-    this._lastBody = null;
-    this._lastContent = null;
   }
   voiceReady() {
     return ready("whisper", this.request);
@@ -92,11 +87,6 @@ class LocalVision {
   audio(bytes) {
     if (this.closed) return;
     this.speech.push(bytes);
-  }
-  // Only the copy sent to the model is smaller. Control checks still see the
-  // full frame.
-  modelImage(url) {
-    return this.imageSide ? shrinkImage(url, this.imageSide) : url;
   }
   async complete(messages, point, signal, { textOnly = false } = {}) {
     const studio = this.provider === "studio";
@@ -290,29 +280,17 @@ class LocalVision {
                 images: [frame.split(",")[1]],
               },
         );
-        // Prompt caching: if the exact same request body was just sent, reuse
-        // the result instead of another model round trip.
         this.status("Thinking locally…");
-        let content;
-        const body = JSON.stringify(messages);
-        if (this._lastBody === body && this._lastContent != null) {
-          debug("cached step", i, "capMs", Math.round(capMs));
-          content = this._lastContent;
-        } else {
-          const tModel = performance.now();
-          content = await this.complete(messages, !!target, signal);
-          const modelMs = performance.now() - tModel;
-          debug(
-            "step",
-            i,
-            "capMs",
-            Math.round(capMs),
-            "modelMs",
-            Math.round(modelMs),
-          );
-          this._lastBody = body;
-          this._lastContent = content;
-        }
+        const tModel = performance.now();
+        const content = await this.complete(messages, !!target, signal);
+        debug(
+          "step",
+          i,
+          "capMs",
+          Math.round(capMs),
+          "modelMs",
+          Math.round(performance.now() - tModel),
+        );
         if (signal.aborted) return;
         if (target) {
           await this.act(marker(content, target));

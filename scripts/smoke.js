@@ -179,6 +179,11 @@ app
     // Exercise the native height limit with a Preferences page that must scroll.
     await run('$("tabOptions").click()');
     assert.equal(await run('$("reviewMode").value'), "all");
+    // The 1.0 options draw: memory, dictation and MCP. A script that fails
+    // to parse leaves these hidden or unwired.
+    await check(
+      'typeof renderMemories === "function" && !$("memoriesRow").hidden && !$("memoriesList").hidden && !$("dictationRow").hidden && typeof $("mcpAdd").onclick === "function"',
+    );
     assert(
       await run(`(() => {
         const select = $("reviewMode");

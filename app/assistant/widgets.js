@@ -63,6 +63,8 @@ class Widgets extends EventEmitter {
     this.playing = null;
     this.research = null;
     this.reply = null;
+    // A voice edit waiting for Replace or Cancel in the reading view.
+    this.editPending = false;
     this.message = null;
     this.focus = null; // which widget the island shows expanded
     // The latest timer or reminder that went off, until it is dismissed.
@@ -135,6 +137,7 @@ class Widgets extends EventEmitter {
       })),
       playing: this.playing && { ...this.playing },
       reply: this.focus === "reply" ? this.reply : null,
+      edit: this.focus === "reply" && this.editPending,
       research: this.research
         ? this.research.summary +
           "\n\n" +
@@ -165,7 +168,20 @@ class Widgets extends EventEmitter {
   dismissAlert() {
     if (this.clearAlert()) this.changed();
   }
+  // A rewritten selection shown for approval: Replace or Cancel.
+  showEdit(text) {
+    this.reply = String(text ?? "").slice(0, maxReply);
+    this.message = "";
+    this.editPending = true;
+    this.changed("reply");
+  }
+  endEdit() {
+    if (!this.editPending) return;
+    this.editPending = false;
+    if (this.focus === "reply") this.changed("message");
+  }
   say(text, focus = "message") {
+    this.editPending = false;
     const full = String(text ?? "").trim();
     // A long or multi-line answer opens the reading view, whole and
     // scrollable, instead of a clipped one-line message.

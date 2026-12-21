@@ -40,17 +40,36 @@ SidPilot can click and type in apps with your desktop permissions. A model can m
 | TrustedRouter API | SidPilot uses TrustedRouter’s public model catalog without credentials. For model requests, TrustedRouter and the model provider receive your prompt or transcript, custom instructions, recent conversation, tool results and current screenshots. Whisper transcribes microphone audio on this computer. Exact built-in commands bypass the gateway. |
 | Gemini Live · Google AI Studio | Google receives your microphone audio and updates from your primary screen throughout a listening session. |
 | Gemini Live · OpenRouter | OpenRouter and Google receive the same kinds of audio and screen updates. |
-| MCP client (local stdio) | The MCP server process you configure receives tool call arguments and returns tool results. Tool results may include text or data from the server. The server runs on this computer over stdio; nothing is sent over the network unless the server itself does so. Every tool call goes through review unless you mark that tool as safe. Never pass API keys in tool arguments or logs. |
+| MCP servers (local stdio) | A server you add in Settings receives the arguments of each tool call you approve (or marked "run without asking"), and returns results that SidPilot shows as text. It runs on this computer with your permissions; anything it sends over the network is up to that server. The local model that picks the tool sees the server's tool list and your request. |
 
-### MCP client
+### MCP servers
 
-Only connect to an MCP server you trust to run on your computer and act on your desktop. MCP servers are local stdio processes you configure in Settings with a command and arguments. Their tools become available to the screen agent and the assistant.
+Only add an MCP server you would trust to run as a program on this computer: SidPilot starts the command you
+enter (through `cmd.exe /c` on Windows when it isn't an `.exe`, so `npx` works). The command and its
+arguments come only from Settings, never from a model or a tool result.
 
-**Permissions:** Every MCP tool call requires approval unless you explicitly mark that tool as safe in Settings. Marking a tool as safe waives review for all future calls to that tool—only mark tools whose behavior you fully trust.
+**Approval:** each call shows a SidPilot dialog with the tool, the server and the exact arguments; Cancel is
+the default and no timer or model can press Run. A tool ticked "run without asking" skips the dialog until
+you untick it or change that server's command. The local model's choice of tool is untrusted: it can only
+pick a tool the server listed, and the dialog still shows what will run.
 
-**Secrets:** Never pass API keys, passwords, or other credentials in MCP tool arguments or logs. SidPilot scans arguments for secrets and refuses to send them.
+**Secrets:** arguments that look like API keys, tokens, private keys or card numbers are refused before the
+dialog. Tool results are shown, never run, typed or sent to a shell.
 
-**Data:** Tool results are returned to the model and may include data from the MCP server. Treat the MCP server as a recipient of anything you send to it, and treat tool results as data the model can see.
+**Stored:** `mcp-servers.json` in the user data folder holds the servers (name, command, arguments) and the
+ticked tools. Delete a server in Settings to remove it.
+
+### Memory, dictation, edits and speech
+
+- **Memory:** `memories.json` in the user data folder (text you asked SidPilot to remember, an id and a
+  time, and the on/off switch). Sent to a cloud connection only when "Share memories with cloud" is on.
+- **Dictation and edits:** audio goes to local Whisper and text to the local model on `127.0.0.1`, never to a
+  cloud provider. Before typing, a fixed PowerShell script asks Windows UI Automation whether the focused
+  control is a password box; the script takes no input, and if it fails nothing is typed. Edits copy the
+  selection with Ctrl+C and restore the clipboard right after. The settings `dictationEnabled`,
+  `dictationHotkey`, `dictationVocabulary` and `spokenReplies` are saved with the other preferences.
+- **Spoken replies:** Windows' System.Speech in a PowerShell process on this PC. The reply is passed as data
+  on standard input, never as part of the command.
 
 ### Custom gateways
 
