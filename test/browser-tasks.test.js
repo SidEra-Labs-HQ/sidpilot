@@ -31,7 +31,8 @@ function setup({ front = () => "brave" } = {}) {
     press: async (keys) => calls.push(["press", keys]),
     frontBrowser: async () => front(),
     openIn: async (key, url) => calls.push(["in", key, url]),
-    screenshot: async () => "C:\\Pictures\\Screenshots\\SidPilot 1.png",
+    screenshot: async () =>
+      require("node:path").join("Pictures", "Screenshots", "SidPilot 1.png"),
     sleep: async () => {},
   });
   return { calls, actions, assistant: new Assistant({ catalog, actions }) };
