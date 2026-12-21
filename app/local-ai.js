@@ -3,18 +3,28 @@
 // SHA-256, then saves small-model.json so SidPilot starts the model itself
 // and keeps every request on this computer. No account or key.
 //
+// It first looks at this PC (hardware.js): the 2B model on smaller machines,
+// the 4B otherwise, and with a graphics card the GPU build of llama.cpp too.
+// When both builds are there, one short image request on each picks the
+// faster; llama.cpp fits what the card holds and keeps the rest in memory.
+//
 // Downloads only from the fixed URLs below (GitHub and Hugging Face, plus the
 // download hosts they redirect to). Nothing is run until its checksum
 // matches. Windows x64 only for now.
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
+const zlib = require("node:zlib");
 const { spawn } = require("node:child_process");
+const hardware = require("./hardware");
 
 const LLAMA = "b13269";
 const QWEN_REVISION = "e87f176479d0855a907a41277aca2f8ee7a09523";
+const QWEN_SMALL_REVISION = "f6d5376be1edb4d416d56da11e5397a961aca8ae";
 const qwen = (file) =>
   `https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/${QWEN_REVISION}/${file}`;
+const qwenSmall = (file) =>
+  `https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/${QWEN_SMALL_REVISION}/${file}`;
 const FILES = [
   {
     id: "server",
@@ -37,8 +47,41 @@ const FILES = [
     size: 672423616,
     sha256: "cd88edcf8d031894960bb0c9c5b9b7e1fea6ebee02b9f7ce925a00d12891f864",
   },
+  {
+    id: "server-gpu",
+    name: `llama-${LLAMA}-bin-win-vulkan-x64.zip`,
+    url: `https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA}/llama-${LLAMA}-bin-win-vulkan-x64.zip`,
+    size: 30464111,
+    sha256: "54d8616d3d0578d1244d015a2a8c3402da8acff10c6e5be25f439ba4f4ff48d9",
+  },
+  {
+    id: "model-2b",
+    name: "Qwen3.5-2B-Q4_K_M.gguf",
+    url: qwenSmall("Qwen3.5-2B-Q4_K_M.gguf"),
+    size: 1280835840,
+    sha256: "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223",
+  },
+  {
+    id: "mmproj-2b",
+    // Same file name as the 4B's encoder upstream, so it is saved apart.
+    name: "Qwen3.5-2B-mmproj-F16.gguf",
+    url: qwenSmall("mmproj-F16.gguf"),
+    size: 668227264,
+    sha256: "7035e9cb8d7c6a9681d07eef9a364783e86ea4cd73faab2eabb4f43a101830c7",
+  },
 ];
-const TOTAL = FILES.reduce((sum, f) => sum + f.size, 0);
+// The files a plan needs, in download order.
+function pick(choice = { model: "4b", gpu: false }) {
+  const ids =
+    choice.model === "2b"
+      ? ["server", "model-2b", "mmproj-2b"]
+      : ["server", "model", "mmproj"];
+  if (choice.gpu) ids.splice(1, 0, "server-gpu");
+  return ids.map((id) => FILES.find((f) => f.id === id));
+}
+const sum = (files) => files.reduce((n, f) => n + f.size, 0);
+// The usual download: the 4B model on the CPU build.
+const TOTAL = sum(pick());
 // Hosts a download may be served from after redirects (their CDNs vary by
 // region). The checksum is what makes a file trusted; this keeps requests
 // to the two services.
@@ -162,6 +205,128 @@ function unzip(zip, dir, run = spawn) {
   });
 }
 
+// A plain grey PNG the size SidPilot sends the local model. The image
+// encoder's cost depends on the size, not the content.
+function testImage(width = 768, height = 432) {
+  const crcTable = Array.from({ length: 256 }, (_, n) => {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    return c >>> 0;
+  });
+  const crc = (buf) => {
+    let c = 0xffffffff;
+    for (const b of buf) c = crcTable[(c ^ b) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const chunk = (type, data) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    const td = Buffer.concat([Buffer.from(type), data]);
+    const c = Buffer.alloc(4);
+    c.writeUInt32BE(crc(td));
+    return Buffer.concat([len, td, c]);
+  };
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(width, 0);
+  head.writeUInt32BE(height, 4);
+  head[8] = 8; // bit depth
+  head[9] = 2; // RGB
+  const row = Buffer.alloc(1 + width * 3, 128);
+  row[0] = 0;
+  const pixels = zlib.deflateSync(Buffer.concat(Array(height).fill(row)));
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", head),
+    chunk("IDAT", pixels),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+// Starts `server` on a spare local port, sends one screenshot-sized image
+// and returns how long the answer took in ms, or null if it never answered.
+// The server is always stopped afterwards.
+async function speedTest({
+  server,
+  file,
+  mmproj,
+  signal = new AbortController().signal,
+  run = spawn,
+  request = fetch,
+  port = 8097,
+  wait = (ms) => new Promise((r) => setTimeout(r, ms)),
+  now = () => Date.now(),
+  startMs = 240000,
+  answerMs = 300000,
+}) {
+  const base = `http://127.0.0.1:${port}`;
+  const up = async () => {
+    try {
+      const res = await request(base + "/health", {
+        redirect: "error",
+        signal: AbortSignal.timeout(1500),
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  };
+  // Something else is on the port: don't test against it.
+  if (await up()) return null;
+  const { args } = require("./small-model");
+  let child = run(server, args({ file, mmproj, port, context: 8192 }), {
+    stdio: "ignore",
+    windowsHide: true,
+  });
+  child.once?.("error", () => (child = null));
+  child.once?.("exit", () => (child = null));
+  const stop = () => {
+    if (child && !child.killed) child.kill();
+    child = null;
+  };
+  signal.addEventListener("abort", stop, { once: true });
+  try {
+    let ready = false;
+    for (let waited = 0; waited < startMs && child && !signal.aborted;) {
+      await wait(500);
+      waited += 500;
+      if ((ready = await up())) break;
+    }
+    if (!ready) return null;
+    const image = testImage().toString("base64");
+    const started = now();
+    const res = await request(base + "/v1/chat/completions", {
+      method: "POST",
+      redirect: "error",
+      signal: AbortSignal.any([signal, AbortSignal.timeout(answerMs)]),
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        messages: [
+          {
+            role: "user",
+            content: [
+              { type: "text", text: "What colour is this image? One word." },
+              {
+                type: "image_url",
+                image_url: { url: "data:image/png;base64," + image },
+              },
+            ],
+          },
+        ],
+        max_tokens: 8,
+        chat_template_kwargs: { enable_thinking: false },
+      }),
+    });
+    if (!res.ok) return null;
+    await res.json();
+    return Math.max(1, now() - started);
+  } catch {
+    return null;
+  } finally {
+    signal.removeEventListener("abort", stop);
+    stop();
+  }
+}
+
 // Installs everything, then saves the settings. Returns the saved settings.
 // `onProgress({ done, total, step })` reports bytes.
 async function install({
@@ -176,37 +341,90 @@ async function install({
     const s = fs.statfsSync(dir);
     return s.bavail * s.bsize;
   },
+  probe = hardware.probe,
+  speed = speedTest,
 } = {}) {
   if (platform !== "win32" || arch !== "x64")
     throw Error("Built-in AI is available on Windows x64 for now.");
+  onProgress({ done: 0, total: TOTAL, step: "check" });
+  const hw = await probe();
+  const choice = hardware.plan(hw);
+  const files = pick(choice);
+  const total = sum(files);
   const dir = folder(userData);
   fs.mkdirSync(dir, { recursive: true });
-  // The files plus room for the unpacked server.
-  if (freeBytes(dir) < TOTAL + 300e6)
-    throw Error("Built-in AI needs about 3.8 GB of free disk space.");
+  // The files plus room for the unpacked servers.
+  if (freeBytes(dir) < total + 400e6)
+    throw Error(
+      `Built-in AI needs about ${((total + 400e6) / 1e9).toFixed(1)} GB of free disk space.`,
+    );
   let done = 0;
   const paths = {};
-  for (const item of FILES) {
+  for (const item of files) {
     const progress = (n) => {
       done += n;
-      onProgress({ done, total: TOTAL, step: item.id });
+      onProgress({ done, total, step: item.id });
     };
     paths[item.id] = await download(item, dir, { request, signal, progress });
     signal.throwIfAborted();
   }
-  const bin = path.join(dir, "llama-" + LLAMA);
-  fs.rmSync(bin, { recursive: true, force: true });
-  fs.mkdirSync(bin, { recursive: true });
-  onProgress({ done, total: TOTAL, step: "unpack" });
-  await unzip(paths.server, bin, run);
-  const server = path.join(bin, "llama-server.exe");
-  if (!fs.existsSync(server)) throw Error("llama-server.exe is missing.");
+  onProgress({ done, total, step: "unpack" });
+  const servers = {};
+  for (const [id, sub] of [
+    ["server", ""],
+    ["server-gpu", "-gpu"],
+  ]) {
+    if (!paths[id]) continue;
+    const bin = path.join(dir, "llama-" + LLAMA + sub);
+    fs.rmSync(bin, { recursive: true, force: true });
+    fs.mkdirSync(bin, { recursive: true });
+    await unzip(paths[id], bin, run);
+    const exe = path.join(bin, "llama-server.exe");
+    if (!fs.existsSync(exe)) throw Error("llama-server.exe is missing.");
+    servers[id] = exe;
+  }
+  const vision = {
+    file: paths.model || paths["model-2b"],
+    mmproj: paths.mmproj || paths["mmproj-2b"],
+  };
+  // With a GPU build, time one image request on each and keep the faster.
+  // A build that fails to start or answer just loses.
+  let server = servers.server;
+  let timing = null;
+  if (servers["server-gpu"]) {
+    onProgress({ done, total, step: "test" });
+    // Separate ports, so the first server's exit can't get in the way.
+    const cpu = await speed({
+      server: servers.server,
+      ...vision,
+      signal,
+      run,
+      port: 8097,
+    });
+    signal.throwIfAborted();
+    const gpu = await speed({
+      server: servers["server-gpu"],
+      ...vision,
+      signal,
+      run,
+      port: 8098,
+    });
+    signal.throwIfAborted();
+    timing = { cpu, gpu };
+    if (gpu && (!cpu || gpu < cpu)) server = servers["server-gpu"];
+  }
   const saved = readConfig(userData);
   const next = {
     ...saved,
     server,
-    vision: { file: paths.model, mmproj: paths.mmproj },
+    vision,
     localOnly: true,
+    builtIn: {
+      pc: choice.summary,
+      model: choice.model,
+      gpu: server === servers["server-gpu"],
+      ...(timing ? { stepMs: timing } : {}),
+    },
   };
   fs.writeFileSync(configFile(userData), JSON.stringify(next, null, 2));
   return next;
@@ -224,6 +442,9 @@ function disable(userData, { remove = false } = {}) {
 module.exports = {
   FILES,
   TOTAL,
+  pick,
+  speedTest,
+  testImage,
   HOSTS,
   allowedUrl,
   enabled,

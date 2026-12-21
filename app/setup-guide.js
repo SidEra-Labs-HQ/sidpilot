@@ -167,12 +167,16 @@ function builtinShow(s) {
   $("builtinStatus").textContent = s?.ready
     ? tr("Built-in AI is ready. Restarting SidPilot…")
     : running
-      ? s.step === "unpack"
-        ? tr("Unpacking…")
-        : tr("Downloading and checking · {done} of {total} GB", {
-            done: gb(s.done || 0),
-            total: gb(s.total),
-          })
+      ? s.step === "check"
+        ? tr("Checking this PC…")
+        : s.step === "unpack"
+          ? tr("Unpacking…")
+          : s.step === "test"
+            ? tr("Testing GPU and CPU speed to pick the faster…")
+            : tr("Downloading and checking · {done} of {total} GB", {
+                done: gb(s.done || 0),
+                total: gb(s.total),
+              })
       : s?.error
         ? tr("Not set up: {error}", { error: s.error })
         : "";

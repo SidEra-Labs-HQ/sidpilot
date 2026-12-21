@@ -88,7 +88,10 @@
           <div id="guideChoices">
             <button type="button" data-route="builtin">
               <strong>Built-in AI, no key or account</strong>
-              <span>Qwen3.5 vision runs on this PC. One 3.4 GB download</span>
+              <span
+                >Qwen3.5 vision runs on this PC, set up to fit it. One 2–3.5 GB
+                download</span
+              >
             </button>
             <button type="button" data-route="live">
               <strong>Live screen sharing</strong>
@@ -106,11 +109,13 @@
           </div>
           <div id="builtinResult" hidden>
             <p>
-              Downloads llama.cpp from GitHub and the Qwen3.5-4B vision model
-              from Hugging Face (about 3.4 GB, once). Every file is checked
-              against a fixed SHA-256 before use. After that, requests,
-              screenshots and speech stay on this computer and SidPilot needs no
-              key.
+              Checks this PC's memory and graphics card first, then downloads
+              llama.cpp from GitHub and the Qwen3.5 vision model that fits from
+              Hugging Face: 4B (about 3.4 GB) from 12 GB of memory, else 2B
+              (about 2 GB). With a graphics card it also gets the GPU build and
+              keeps whichever answers faster. Every file is checked against a
+              fixed SHA-256 before use. After that, requests, screenshots and
+              speech stay on this computer and SidPilot needs no key.
             </p>
             <progress id="builtinProgress" max="1" value="0" hidden></progress>
             <p id="builtinStatus" role="status"></p>
