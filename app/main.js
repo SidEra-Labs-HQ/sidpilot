@@ -45,6 +45,7 @@ const { LocalCommands, folders, programs, validate } = require("./commands");
 const { windowsApps, openWindowsApp } = require("./windows-apps");
 const islandMain = require("./island-main");
 const smallModel = require("./small-model");
+const localAi = require("./local-ai");
 const { keepHidden } = require("./bar-guard");
 const Live = require("./realtime");
 const { Gemini } = require("./gemini");
@@ -109,8 +110,9 @@ const tasks = new TaskQueue();
 let visibility;
 // Local-only mode: every request stays on this computer. The saved
 // connection (and any cloud key) is ignored; screen requests go to the
-// local vision model that SidPilot starts on 127.0.0.1.
-const localModelsOnly = process.env.SIDPILOT_LOCAL_ONLY === "1";
+// local vision model that SidPilot starts on 127.0.0.1. Built-in AI (see
+// local-ai.js) turns this on once its files are installed.
+let localModelsOnly = process.env.SIDPILOT_LOCAL_ONLY === "1";
 const localVisionModel = process.env.SIDPILOT_VISION_MODEL || "qwen3.5-4b";
 const provider = () =>
   localModelsOnly
@@ -1081,8 +1083,13 @@ function connect() {
       isWorkflow(text) ? runWorkflow(text, true) : undefined,
     assist: (text, signal) =>
       island && !isWorkflow(text) ? island.handle(text, signal) : null,
+    // Local-only: the control list never leaves this computer, and it lets
+    // a small model click exact positions instead of guessing from pixels.
     observe: (frame, share = true) =>
-      guard.observe(frame, share && config.shareControls === true),
+      guard.observe(
+        frame,
+        share && (config.shareControls === true || localModelsOnly),
+      ),
     point: (text) => guard.point(text, config.language),
     partial: (text) => ui("partial", text),
     numbers: (text) => {
@@ -1129,6 +1136,63 @@ function connect() {
 ipcMain.handle("settings", settings);
 setupHandler("localModels", (_, id) => discover(id));
 setupHandler("localSetup", () => localSetup());
+// Built-in AI install. Only the settings bar may start or cancel it; the
+// click there is the consent for the download.
+let aiInstall = null;
+const aiStatus = () =>
+  aiInstall
+    ? {
+        running: aiInstall.running,
+        done: aiInstall.done,
+        total: aiInstall.total,
+        step: aiInstall.step,
+        error: aiInstall.error,
+        ready: aiInstall.ready,
+      }
+    : { running: false, ready: localModelsOnly, total: localAi.TOTAL };
+const fromBar = (event) => !!bar && event.sender === bar.webContents;
+setupHandler("localAiStatus", (event) => (fromBar(event) ? aiStatus() : null));
+setupHandler("localAiInstall", (event) => {
+  if (!fromBar(event)) return null;
+  if (aiInstall?.running) return aiStatus();
+  const controller = new AbortController();
+  const state = (aiInstall = {
+    controller,
+    running: true,
+    done: 0,
+    total: localAi.TOTAL,
+    step: "server",
+    error: "",
+    ready: false,
+  });
+  localAi
+    .install({
+      userData: app.getPath("userData"),
+      signal: controller.signal,
+      onProgress: ({ done, total, step }) =>
+        Object.assign(state, { done, total, step }),
+    })
+    .then(() => {
+      Object.assign(state, { running: false, ready: true, step: "restart" });
+      // Local-only mode is chosen at start. Give the bar a moment to show
+      // that it is ready, then start again with Built-in AI.
+      setTimeout(() => {
+        app.relaunch();
+        app.quit();
+      }, 1500);
+    })
+    .catch((e) => {
+      Object.assign(state, {
+        running: false,
+        error: controller.signal.aborted ? "Cancelled" : e.message,
+      });
+    });
+  return aiStatus();
+});
+setupHandler("localAiCancel", (event) => {
+  if (fromBar(event)) aiInstall?.controller.abort();
+  return null;
+});
 function whisperMessage(error) {
   if (!(error instanceof WhisperUnavailable)) throw error;
   return tr(error.text, { url: endpoint("whisper") });
@@ -1638,6 +1702,8 @@ else
     startedAtLogin = login.launchedAtLogin();
     locale = language(app.getPreferredSystemLanguages()[0] || app.getLocale());
     configPath = path.join(app.getPath("userData"), "preferences.json");
+    if (!localModelsOnly)
+      localModelsOnly = localAi.enabled(app.getPath("userData"));
     if (driver.gnome) {
       const file = path.join(app.getPath("userData"), "gnome-session");
       driver.portal.token = {
@@ -1711,12 +1777,26 @@ else
         previous = undefined;
       });
     bar.setBounds(layout.place(primary().workArea, null, compact.height));
+    // Local-only: start the screen model now so the first request is warm.
+    if (localModelsOnly)
+      visionServer = smallModel.start({
+        userData: app.getPath("userData"),
+        role: "vision",
+        timeoutMs: 180000,
+      });
     if (process.platform === "win32" && config.island !== false)
       try {
         // The small local model for quick requests, if one is set up.
-        smallServer = process.env.SIDPILOT_SMALL_BASE_URL
-          ? null
-          : smallModel.start({ userData: app.getPath("userData") });
+        // Without one, Built-in AI's vision model answers them too.
+        const shareVision =
+          visionServer &&
+          !smallModel.check(
+            smallModel.settings({ userData: app.getPath("userData") }),
+          );
+        smallServer =
+          process.env.SIDPILOT_SMALL_BASE_URL || shareVision
+            ? null
+            : smallModel.start({ userData: app.getPath("userData") });
         island = islandMain.start({
           electron: {
             BrowserWindow,
@@ -1754,20 +1834,19 @@ else
           },
           smallModel: smallServer
             ? { baseUrl: smallServer.baseUrl, ready: smallServer.ready }
-            : {},
+            : shareVision && !process.env.SIDPILOT_SMALL_BASE_URL
+              ? {
+                  baseUrl: visionServer.baseUrl,
+                  model: localVisionModel,
+                  ready: visionServer.ready,
+                }
+              : {},
         });
       } catch (e) {
         // The island is optional; the bar keeps working without it.
         console.error("Island:", e.message);
       }
     if (island) keepHidden(bar, () => settingsOpen);
-    // Local-only: start the screen model now so the first request is warm.
-    if (localModelsOnly)
-      visionServer = smallModel.start({
-        userData: app.getPath("userData"),
-        role: "vision",
-        timeoutMs: 180000,
-      });
     if (process.platform === "win32")
       stopActiveWatch = watchActiveWindow(bar, () => {
         previous = driver.active();

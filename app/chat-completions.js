@@ -149,6 +149,7 @@ class ChatCompletions {
           content:
             (this.constructor.system ? this.constructor.system + "\n" : "") +
             instructions +
+            (this.system ? "\n" + this.system : "") +
             "\n" +
             this.preferences,
         },

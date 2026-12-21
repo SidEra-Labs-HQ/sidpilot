@@ -8,6 +8,7 @@ function showChoices() {
   tabs("Guide");
   $("guideChoices").hidden = false;
   $("guideResult").hidden = true;
+  $("builtinResult").hidden = true;
   $("guideTitle").textContent = tr("What would you like to use?");
   $("guideTitle").focus();
 }
@@ -148,8 +149,55 @@ async function suggest(route, choice) {
   }
 }
 for (const button of $("guideChoices").querySelectorAll("button")) {
-  button.onclick = () => suggest(button.dataset.route);
+  button.onclick = () =>
+    button.dataset.route === "builtin"
+      ? showBuiltin()
+      : suggest(button.dataset.route);
 }
+
+// Built-in AI: the download starts only from this button.
+let builtinTimer;
+function builtinShow(s) {
+  const gb = (n) => (n / 1e9).toFixed(1);
+  const running = !!s?.running;
+  $("builtinProgress").hidden = !running;
+  if (s?.total) $("builtinProgress").value = (s.done || 0) / s.total;
+  $("builtinStart").hidden = running || !!s?.ready;
+  $("builtinCancel").hidden = !running;
+  $("builtinStatus").textContent = s?.ready
+    ? tr("Built-in AI is ready. Restarting SidPilot…")
+    : running
+      ? s.step === "unpack"
+        ? tr("Unpacking…")
+        : tr("Downloading and checking · {done} of {total} GB", {
+            done: gb(s.done || 0),
+            total: gb(s.total),
+          })
+      : s?.error
+        ? tr("Not set up: {error}", { error: s.error })
+        : "";
+  clearTimeout(builtinTimer);
+  if (running && !$("builtinResult").hidden)
+    builtinTimer = setTimeout(
+      async () => builtinShow(await sky.invoke("localAiStatus")),
+      700,
+    );
+}
+async function showBuiltin() {
+  guideTicket++;
+  $("guideChoices").hidden = true;
+  $("guideResult").hidden = true;
+  $("builtinResult").hidden = false;
+  $("guideTitle").textContent = tr("Built-in AI");
+  $("guideTitle").focus();
+  builtinShow(await sky.invoke("localAiStatus"));
+}
+$("builtinStart").onclick = async () =>
+  builtinShow(await sky.invoke("localAiInstall"));
+$("builtinCancel").onclick = async () => {
+  await sky.invoke("localAiCancel");
+  builtinShow(await sky.invoke("localAiStatus"));
+};
 $("guideProvider").onchange = $("guideRefresh").onclick = () =>
   suggest(guideRoute, $("guideProvider").value);
 $("useSetup").onclick = async () => {

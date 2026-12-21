@@ -86,6 +86,10 @@
           <button type="button" id="guideBack">‹ Back</button>
           <h2 id="guideTitle" tabindex="-1">What would you like to use?</h2>
           <div id="guideChoices">
+            <button type="button" data-route="builtin">
+              <strong>Built-in AI, no key or account</strong>
+              <span>Qwen3.5 vision runs on this PC. One 3.4 GB download</span>
+            </button>
             <button type="button" data-route="live">
               <strong>Live screen sharing</strong>
               <span>Gemini Live with a Google or OpenRouter key</span>
@@ -99,6 +103,23 @@
               <span>Ollama or MonstarX Studio with local Whisper</span>
             </button>
             <p>You can review everything before saving.</p>
+          </div>
+          <div id="builtinResult" hidden>
+            <p>
+              Downloads llama.cpp from GitHub and the Qwen3.5-4B vision model
+              from Hugging Face (about 3.4 GB, once). Every file is checked
+              against a fixed SHA-256 before use. After that, requests,
+              screenshots and speech stay on this computer and SidPilot needs no
+              key.
+            </p>
+            <progress id="builtinProgress" max="1" value="0" hidden></progress>
+            <p id="builtinStatus" role="status"></p>
+            <div class="row">
+              <button type="button" id="builtinCancel" hidden>Cancel</button>
+              <button type="button" class="primary" id="builtinStart">
+                Download and set up
+              </button>
+            </div>
           </div>
           <div id="guideResult" hidden>
             <label for="guideProvider">Connection</label>

@@ -30,7 +30,7 @@ For fast responses, keep Qwen4 in memory if it fits. In the latest Studio source
 
 ## Faster local vision
 
-When the custom gateway runs on this computer (`localhost`, `127.0.0.1` or `[::1]`), SidPilot sends the model a smaller copy of the screenshot, at most 1024 pixels on its longest side. Reading the image takes most of each step on a CPU, so this roughly halves the time: on a 4-core laptop with Qwen3.5-4B, one step's image went from about 124 s to 51 s. Clicks stay accurate because positions are measured as 0–1000 on each axis.
+When the custom gateway runs on this computer (`localhost`, `127.0.0.1` or `[::1]`), SidPilot sends the model a smaller copy of the screenshot, at most 768 pixels on its longest side. Reading the image takes most of each step on a CPU, so this cuts the time sharply: on a 4-core laptop with Qwen3.5-4B, one step went from about 124 s at full size to 45 s at 1024 pixels and 29 s at 768, still clicking 3 of 3 test targets. Clicks stay accurate because positions are measured as 0–1000 on each axis.
 
 - `SIDPILOT_LOCAL_IMAGE_SIDE` changes the size (256–4096). `768` is faster again, but small text gets harder to read. `0` sends full-size screenshots.
 - Local replies are capped at 768 tokens while thinking is off. `SIDPILOT_LOCAL_MAX_TOKENS` (256–32768) raises the cap. A reply that hits the cap is rejected and nothing runs.

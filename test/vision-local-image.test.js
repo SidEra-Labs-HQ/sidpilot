@@ -47,12 +47,12 @@ const toScreen = (s, b) => ({
 });
 
 test("the local image side comes from SIDPILOT_LOCAL_IMAGE_SIDE with a safe default", () => {
-  assert.equal(localSide({}), 1024);
+  assert.equal(localSide({}), 768);
   assert.equal(localSide({ SIDPILOT_LOCAL_IMAGE_SIDE: "768" }), 768);
   assert.equal(localSide({ SIDPILOT_LOCAL_IMAGE_SIDE: " 896 " }), 896);
   assert.equal(localSide({ SIDPILOT_LOCAL_IMAGE_SIDE: "0" }), 0);
   for (const bad of ["abc", "12", "-5", "100.5", "99999", "1e3x"])
-    assert.equal(localSide({ SIDPILOT_LOCAL_IMAGE_SIDE: bad }), 1024, bad);
+    assert.equal(localSide({ SIDPILOT_LOCAL_IMAGE_SIDE: bad }), 768, bad);
   assert.equal(localMaxTokens({}), 768);
   assert.equal(localMaxTokens({ SIDPILOT_LOCAL_MAX_TOKENS: "2048" }), 2048);
   for (const bad of ["0", "10", "lots", "1.5"])
@@ -180,9 +180,9 @@ const imageOf = (message) =>
 test("only a gateway on this computer gets a smaller screenshot", async () => {
   const frame = picture(1440, 810);
   for (const [baseUrl, expected] of [
-    ["http://127.0.0.1:8095/v1", [1024, 576]],
-    ["http://localhost:8080/v1", [1024, 576]],
-    ["http://[::1]:8080/v1", [1024, 576]],
+    ["http://127.0.0.1:8095/v1", [768, 432]],
+    ["http://localhost:8080/v1", [768, 432]],
+    ["http://[::1]:8080/v1", [768, 432]],
     ["https://gateway.example.com/v1", [1440, 810]],
   ]) {
     const image = fakeImage();

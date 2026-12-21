@@ -161,6 +161,12 @@ The agent looks at up to 40 screens per request; set `SIDPILOT_MAX_STEPS` (5 to 
 
 Any app in the Start menu opens by name, including one installed after SidPilot started: an unknown name makes SidPilot read the Start menu again. An app that isn't installed, or whose program is gone, gets "X isn't installed on this PC" and nothing opens. Opening an app that is already open brings its window forward. Press <kbd>Esc</kbd> while the island is working (a Start search, a YouTube lookup, research, a request with several steps) to stop it; nothing more runs.
 
+### Built-in AI (no key, no account)
+
+On Windows x64, open Settings → **Choose a setup** → **Built-in AI** and click **Download and set up**. SidPilot downloads llama.cpp (b13269, from GitHub) and the Qwen3.5-4B vision model with its image encoder (Q4_K_M and F16, from Hugging Face at a fixed revision), about 3.4 GB once, into its user data folder. It checks every file's size and SHA-256 before using it, saves the paths in `small-model.json` and restarts in local-only mode. After that, requests, screenshots and Windows speech stay on this PC and no key is needed. The model also answers quick requests when no separate small model is set up, and gets the list of on-screen controls so it clicks exact positions. Remove `"localOnly": true` from `small-model.json` to switch back; the files stay in `local-ai` until you delete them.
+
+The model is too big to ship inside the installer (GitHub allows 2 GB per file), so it downloads only when you click.
+
 ### Local only
 
 Set `SIDPILOT_LOCAL_ONLY=1` and SidPilot never uses a cloud model or key, whatever connection is saved. Screen requests go to a local vision model that SidPilot starts on `127.0.0.1:8093` and stops on quit:
@@ -171,7 +177,7 @@ setx SIDPILOT_VISION_MMPROJ "C:\path\to\mmproj-F16.gguf"
 setx SIDPILOT_LOCAL_ONLY 1
 ```
 
-On a 4-core laptop CPU with no usable GPU (i7-6820HQ), quick requests take about 0.2 ms with the rules and about 1 s with Qwen3.5-2B. A screen step with Qwen3.5-4B takes about 30 s on a fresh 768-pixel screenshot (`SIDPILOT_LOCAL_IMAGE_SIDE=768`) and about 50 s at the default 1024. Both found the right control on test screens. Asked through the real agent tool, Qwen3.5-4B answered with a correct click step in 30–60 s.
+On a 4-core laptop CPU with no usable GPU (i7-6820HQ), quick requests take about 0.2 ms with the rules and about 1 s with Qwen3.5-2B. A screen step with Qwen3.5-4B takes about 29 s on the default 768-pixel screenshot and about 45 s at 1024 (`SIDPILOT_LOCAL_IMAGE_SIDE`). Both clicked the right control on 3 of 3 test targets; 640 pixels started to miss. Asked through the real agent tool, Qwen3.5-4B answered with a correct click step in 30–60 s.
 
 "Play X on YouTube" and "open YouTube, search for X and play the most recent video" don't need the screen: SidPilot finds the video on YouTube's public search or channel page in about 1 s and opens it in your default browser, where it starts playing. If YouTube can't be reached it opens the search results instead. Voice in this mode needs a local Whisper server (see [docs/local.md](docs/local.md)).
 

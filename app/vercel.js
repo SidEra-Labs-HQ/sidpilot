@@ -76,7 +76,9 @@ function electronImage() {
 // A CPU vision model spends most of each step reading the screenshot, and the
 // cost grows with its area. Positions use 0 to 1000 on each axis, so a smaller
 // image still maps to the same screen pixels. 0 keeps the full image.
-const localImageSide = 1024;
+// 768 kept every click on target in our CPU test and cut each step by about
+// a third compared with 1024; 640 started to miss.
+const localImageSide = 768;
 function localSide(env = process.env) {
   const raw = String(env.SIDPILOT_LOCAL_IMAGE_SIDE ?? "").trim();
   if (!raw) return localImageSide;
@@ -86,6 +88,18 @@ function localSide(env = process.env) {
     ? side
     : localImageSide;
 }
+
+// Extra working rules for a small model on this computer. They favor steps
+// that rarely miss (keyboard shortcuts, the control list) over guessing
+// positions from a downscaled screenshot.
+const localGuide = `Work method for this computer:
+- Read the user's request and the screenshot, then act. Do not explain.
+- Websites: press primary+l, type the full address, press enter. New tab: primary+t. Close tab: primary+w. Next tab: primary+tab. Find on page: primary+f.
+- Apps: use open with the app name. Text fields: click the field once, then type.
+- If a control list is given, click the center x,y of the matching control from that list instead of estimating from the image.
+- Send 1 to 4 steps per call, then check the new screenshot.
+- If nothing changed, try a different way. Never repeat the same step.
+- When every part is done, reply with one short line and no tool call.`;
 
 // A runaway reply on a CPU can take minutes. A full batch of actions fits
 // well within this. A cut-off reply is rejected, never run.
@@ -135,6 +149,7 @@ class CustomGateway extends WhisperGateway {
       // and several minutes. Set SIDPILOT_LOCAL_THINKING=1 to leave it on.
       this.noThinking = process.env.SIDPILOT_LOCAL_THINKING !== "1";
       this.imageSide = localSide();
+      this.system = localGuide;
       // A thinking pass needs room, so only cap replies without one.
       if (this.noThinking) this.maxTokens = localMaxTokens();
     }
