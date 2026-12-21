@@ -47,15 +47,15 @@ npm start
 
 ## Choose a connection
 
-| In Settings → Connection | How it works | What you need |
-| --- | --- | --- |
-| **NVIDIA Nemotron API** | Sends your request and a screenshot when needed. Defaults to `nvidia/nemotron-nano-12b-v2-vl` with long thinking off (`/no_think`) for quick replies. Screenshots are shrunk to fit NVIDIA's inline image limit. | A free key from [build.nvidia.com](https://build.nvidia.com/settings/api-keys), beginning `nvapi-`, or `NVIDIA_API_KEY`. Rate limited. |
-| Gemini Live · Google AI Studio | Streams your microphone and screen. | A [Google AI Studio key](https://aistudio.google.com/apikey) or `GEMINI_API_KEY`. The free tier has limits, and Google may use free-tier data to improve its products. |
-| OpenAI-compatible API | Sends text and screenshots to any Chat Completions server, such as llama.cpp, LM Studio, vLLM, or Gemini's OpenAI endpoint (`https://generativelanguage.googleapis.com/v1beta/openai`, model `gemini-flash-latest`). | A base URL, a model that reads images and supports tool calls, and a key if the server wants one. |
-| Ollama | Runs a vision model on this computer. | [Ollama](https://ollama.com/) with `qwen3-vl:2b-instruct` or another vision model. |
-| ChatGPT subscription · Codex | Sends a voice clip or text and a screenshot through the Codex CLI. | Codex CLI signed in with ChatGPT. |
-| OpenAI API · Realtime, OpenRouter, Vercel AI Gateway, DeepSeek, TrustedRouter | Paid cloud connections carried over from Opensky. | Each service's own key. |
-| MonstarX Studio, MiniCPM Live | Local connections carried over from Opensky. See [local models](docs/local.md). | The [MonstarX Studio](https://github.com/saadkamal/monstarx-studio) app or server. |
+| In Settings → Connection                                                      | How it works                                                                                                                                                                                                         | What you need                                                                                                                                                          |
+| ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **NVIDIA Nemotron API**                                                       | Sends your request and a screenshot when needed. Defaults to `nvidia/nemotron-nano-12b-v2-vl` with long thinking off (`/no_think`) for quick replies. Screenshots are shrunk to fit NVIDIA's inline image limit.     | A free key from [build.nvidia.com](https://build.nvidia.com/settings/api-keys), beginning `nvapi-`, or `NVIDIA_API_KEY`. Rate limited.                                 |
+| Gemini Live · Google AI Studio                                                | Streams your microphone and screen.                                                                                                                                                                                  | A [Google AI Studio key](https://aistudio.google.com/apikey) or `GEMINI_API_KEY`. The free tier has limits, and Google may use free-tier data to improve its products. |
+| OpenAI-compatible API                                                         | Sends text and screenshots to any Chat Completions server, such as llama.cpp, LM Studio, vLLM, or Gemini's OpenAI endpoint (`https://generativelanguage.googleapis.com/v1beta/openai`, model `gemini-flash-latest`). | A base URL, a model that reads images and supports tool calls, and a key if the server wants one.                                                                      |
+| Ollama                                                                        | Runs a vision model on this computer.                                                                                                                                                                                | [Ollama](https://ollama.com/) with `qwen3-vl:2b-instruct` or another vision model.                                                                                     |
+| ChatGPT subscription · Codex                                                  | Sends a voice clip or text and a screenshot through the Codex CLI.                                                                                                                                                   | Codex CLI signed in with ChatGPT.                                                                                                                                      |
+| OpenAI API · Realtime, OpenRouter, Vercel AI Gateway, DeepSeek, TrustedRouter | Paid cloud connections carried over from Opensky.                                                                                                                                                                    | Each service's own key.                                                                                                                                                |
+| MonstarX Studio, MiniCPM Live                                                 | Local connections carried over from Opensky. See [local models](docs/local.md).                                                                                                                                      | The [MonstarX Studio](https://github.com/saadkamal/monstarx-studio) app or server.                                                                                     |
 
 For a model on your own computer, start an OpenAI-compatible server with a vision model. With llama.cpp:
 
@@ -105,13 +105,13 @@ and the prompts go to the provider you choose.
 
 Type one command at a time to skip the model entirely:
 
-| Type this | What happens |
-| --- | --- |
-| `open calculator` · `open files` · `open browser` | Open an app. |
-| `scroll down` · `scroll up 400` | Scroll under the pointer. |
-| `type Hello` | Type `Hello` into the active app. |
-| `press primary+a` | Send Ctrl+A (Command+A on a Mac). |
-| `show numbers`, then `click 2` | Label controls in the active window and click one, after a preview. |
+| Type this                                         | What happens                                                        |
+| ------------------------------------------------- | ------------------------------------------------------------------- |
+| `open calculator` · `open files` · `open browser` | Open an app.                                                        |
+| `scroll down` · `scroll up 400`                   | Scroll under the pointer.                                           |
+| `type Hello`                                      | Type `Hello` into the active app.                                   |
+| `press primary+a`                                 | Send Ctrl+A (Command+A on a Mac).                                   |
+| `show numbers`, then `click 2`                    | Label controls in the active window and click one, after a preview. |
 
 Say or type "Hey SidPilot" or "Sid Pilot" before a command if you like; it's ignored.
 [All local commands](docs/commands.md)
@@ -135,26 +135,26 @@ The model is `sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8.tar.bz2` (460 MB) from 
 
 Everyday requests are answered in the island itself, in about a millisecond and without opening another app:
 
-| Say or type | What you get |
-| --- | --- |
-| `set a timer for 10 minutes` · `I'm boiling pasta, give me 9 minutes` | A countdown in the island. |
-| `remind me to call mom at 6pm` | A reminder that survives a restart. |
-| `add milk and eggs to my shopping list` · `show my list` | A list you can tick off. |
-| `pause` · `next song` · `what's playing` | Music controls and the current song. |
-| `volume 30` · `mute` | Windows volume. |
-| `open spotify` · `open youtube` · `find my resume` | Apps, sites and files. |
-| `close notepad` · `minimize spotify` · `maximize this window` · `switch to word` · `show the desktop` | Window controls for any open app. |
-| `go to walmart and find an alienware laptop` · `search ebay for a ps5` | The store's or site's own search results. |
-| `find repos for local llm agents` | GitHub's repository search for those words. |
-| `open brave and open youtube, open another tab and open github` | Each step in order, with or without "and": Brave opens, then YouTube and GitHub open in Brave. |
-| `open github in chrome` · `new tab` · `close this tab` · `next tab` · `go back` · `refresh` | A site in a named browser (Brave, Chrome, Edge, Firefox, Opera, Vivaldi), and tab keys for the browser in front. |
-| `take a screenshot` | The screen on the clipboard; in a chain of commands it is also saved as a PNG in Pictures\Screenshots. |
-| `research the best budget laptops for students`, `go online and find out about X` | Opens the search and the top pages it reads in your browser, then shows a cited summary written by the local model. |
-| `search for X and open the first result` | Finds X and opens the top result in your browser. |
-| `analyze the pdf completely and then summarize it`, `summarize this page` | Copies the text of the PDF, page or document in front, has the local model summarize it part by part, and shows the summary. A long one opens in Notepad. |
-| `open amazon and find a google pixel watch` | Opens Amazon, then the screen agent clicks the search box, types and presses Enter (your review setting applies). `search amazon for X` still goes straight to the results. |
-| `show me how to add a layer mask` · `where is the share button` · `walk me through exporting a PDF` | Teach mode: the screen agent draws boxes and numbered notes on your screen showing what to click, in order, and clicks or types nothing. The marks stay up for a minute. Say "do it" afterwards to have it act, with your usual reviews. |
-| `no, the other one` · `actually put the legend on the right` (while a screen task runs) | Adjusts the running task instead of starting over. |
+| Say or type                                                                                           | What you get                                                                                                                                                                                                                             |
+| ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `set a timer for 10 minutes` · `I'm boiling pasta, give me 9 minutes`                                 | A countdown in the island.                                                                                                                                                                                                               |
+| `remind me to call mom at 6pm`                                                                        | A reminder that survives a restart.                                                                                                                                                                                                      |
+| `add milk and eggs to my shopping list` · `show my list`                                              | A list you can tick off.                                                                                                                                                                                                                 |
+| `pause` · `next song` · `what's playing`                                                              | Music controls and the current song.                                                                                                                                                                                                     |
+| `volume 30` · `mute`                                                                                  | Windows volume.                                                                                                                                                                                                                          |
+| `open spotify` · `open youtube` · `find my resume`                                                    | Apps, sites and files.                                                                                                                                                                                                                   |
+| `close notepad` · `minimize spotify` · `maximize this window` · `switch to word` · `show the desktop` | Window controls for any open app.                                                                                                                                                                                                        |
+| `go to walmart and find an alienware laptop` · `search ebay for a ps5`                                | The store's or site's own search results.                                                                                                                                                                                                |
+| `find repos for local llm agents`                                                                     | GitHub's repository search for those words.                                                                                                                                                                                              |
+| `open brave and open youtube, open another tab and open github`                                       | Each step in order, with or without "and": Brave opens, then YouTube and GitHub open in Brave.                                                                                                                                           |
+| `open github in chrome` · `new tab` · `close this tab` · `next tab` · `go back` · `refresh`           | A site in a named browser (Brave, Chrome, Edge, Firefox, Opera, Vivaldi), and tab keys for the browser in front.                                                                                                                         |
+| `take a screenshot`                                                                                   | The screen on the clipboard; in a chain of commands it is also saved as a PNG in Pictures\Screenshots.                                                                                                                                   |
+| `research the best budget laptops for students`, `go online and find out about X`                     | Opens the search and the top pages it reads in your browser, then shows a cited summary written by the local model.                                                                                                                      |
+| `search for X and open the first result`                                                              | Finds X and opens the top result in your browser.                                                                                                                                                                                        |
+| `analyze the pdf completely and then summarize it`, `summarize this page`                             | Copies the text of the PDF, page or document in front, has the local model summarize it part by part, and shows the summary. A long one opens in Notepad.                                                                                |
+| `open amazon and find a google pixel watch`                                                           | Opens Amazon, then the screen agent clicks the search box, types and presses Enter (your review setting applies). `search amazon for X` still goes straight to the results.                                                              |
+| `show me how to add a layer mask` · `where is the share button` · `walk me through exporting a PDF`   | Teach mode: the screen agent draws boxes and numbered notes on your screen showing what to click, in order, and clicks or types nothing. The marks stay up for a minute. Say "do it" afterwards to have it act, with your usual reviews. |
+| `no, the other one` · `actually put the legend on the right` (while a screen task runs)               | Adjusts the running task instead of starting over.                                                                                                                                                                                       |
 
 Rules handle the usual wording. Other phrasings go to a small local model (Qwen3.5-2B, about 1.2 GB) on `http://127.0.0.1:8092/v1`, which maps them to the same commands in about 1–2 seconds on a laptop CPU. Anything about the screen ("click the blue button") goes to your normal connection. SidPilot starts the small model itself when you tell it where [llama.cpp](https://github.com/ggml-org/llama.cpp)'s `llama-server` and the model file are, and stops it on quit:
 
@@ -197,6 +197,41 @@ On a 4-core laptop CPU with no usable GPU (i7-6820HQ), quick requests take about
 
 Grade it on 50 everyday requests with `node scripts/eval-daily.js --small` (add `--research` for one live research task).
 
+### Local memory
+
+SidPilot remembers facts you tell it ("my editor is VS Code", "my name is…") in a local JSON file
+(`memories.json` in the user data folder). Open Settings → Preferences to view, edit, delete or turn off
+memories. Memories are added to the model prompt so SidPilot remembers them across sessions.
+
+In local-only mode memories never go to a cloud provider. With a cloud provider they are only sent if you
+enable "Share memories with cloud" in Settings. Secrets and card numbers are never stored.
+
+### Dictation mode
+
+A separate configurable hotkey (off by default) records speech, transcribes it with local Whisper,
+cleans it up with the local small model (filler words, punctuation, custom vocabulary), and types it into
+the focused text field. Uses the existing typing path with focus and secret checks. Never types into
+SidPilot's own windows or a password field. Configure the hotkey and custom replacements in Settings.
+
+### Voice-edit the selection
+
+Select text and say "make it shorter", "make it more formal" or "fix the grammar". SidPilot copies the
+selection, rewrites it with the local small model, and shows a preview in the island reading view. Replace
+the text only after you approve; the clipboard is put back afterwards. Same allowed-app rules as document
+summaries (browser, PDF reader, Notepad, Word, WordPad).
+
+### Spoken replies
+
+Short answers can be read aloud with Windows' built-in speech. Off by default; enable "Speak short answers
+aloud" in Settings. Stop speaking with Esc or push-to-talk.
+
+### MCP client
+
+Add local MCP servers (stdio) in Settings → Preferences. Their tools become available to the screen agent
+and the assistant. Every tool call goes through review unless you mark that tool as safe. Never pass API
+keys in tool arguments or logs. Documented in [SECURITY.md](SECURITY.md) as a new destination and
+permission.
+
 ## What SidEra Labs changed
 
 - Renamed Opensky to SidPilot throughout. Removed the original author's personal pages, demo videos, website and
@@ -233,13 +268,13 @@ Grade it on 50 everyday requests with `node scripts/eval-daily.js --small` (add 
 
 ## Build and test
 
-| Command | Purpose |
-| --- | --- |
-| `npm run check` | Check formatting and run the offline tests. |
-| `node --test test/nvidia.test.js` | Test the NVIDIA connection with a mocked API. |
-| `npm run smoke` | Launch an isolated graphical test with synthetic screen data. |
-| `npm run cli -- "request"` | Run a text request from the [command line](docs/cli.md). |
-| `npm run dist` | Build installers for your platform. |
+| Command                           | Purpose                                                       |
+| --------------------------------- | ------------------------------------------------------------- |
+| `npm run check`                   | Check formatting and run the offline tests.                   |
+| `node --test test/nvidia.test.js` | Test the NVIDIA connection with a mocked API.                 |
+| `npm run smoke`                   | Launch an isolated graphical test with synthetic screen data. |
+| `npm run cli -- "request"`        | Run a text request from the [command line](docs/cli.md).      |
+| `npm run dist`                    | Build installers for your platform.                           |
 
 On Windows, `npm run dist -- --win nsis zip --x64 --publish never` makes `dist\SidPilot-<version>-win-x64-Setup.exe` (a per-user install, no admin rights) and a portable ZIP. The packages aren't code-signed, so SmartScreen may warn the first time. If the Setup step stops with `unterminated string` from `makensis.cmd`, the NSIS wrapper script split an argument; point electron-builder at the NSIS program itself and build again:
 
