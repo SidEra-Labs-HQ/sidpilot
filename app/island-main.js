@@ -61,6 +61,7 @@ function start({
   onOpen = () => {},
   onAsk = () => {},
   onSettings = () => {},
+  ownCommand = () => false,
   smallModel = {},
 }) {
   const { BrowserWindow, ipcMain, shell, app } = electron;
@@ -176,7 +177,7 @@ function start({
     // The whole primary screen as a PNG in Pictures\Screenshots. The island
     // is hidden from captures, so it isn't in the picture.
     screenshot: async () => {
-      const { desktopCapturer, screen } = electron;
+      const { desktopCapturer, screen, clipboard } = electron;
       const d = screen.getPrimaryDisplay();
       const size = {
         width: Math.round(d.size.width * d.scaleFactor),
@@ -198,6 +199,8 @@ function start({
         .replace(/\..+$/, "");
       const file = path.join(dir, `SidPilot ${stamp}.png`);
       writeFileSync(file, source.thumbnail.toPNG());
+      // Like the bar's own "screenshot" command, it's also on the clipboard.
+      clipboard?.writeImage(source.thumbnail);
       return file;
     },
     research: (topic, options) => researcher.run(topic, options),
@@ -219,7 +222,7 @@ function start({
       .filter(Boolean),
   });
   const brain = new Brain({ catalog, baseUrl, model });
-  const assistant = new Assistant({ catalog, actions, brain });
+  const assistant = new Assistant({ catalog, actions, brain, ownCommand });
 
   // ----- the window
   const area = primary().bounds;

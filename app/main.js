@@ -1718,7 +1718,18 @@ else
           ? null
           : smallModel.start({ userData: app.getPath("userData") });
         island = islandMain.start({
-          electron: { BrowserWindow, ipcMain, shell, app },
+          electron: {
+            BrowserWindow,
+            ipcMain,
+            shell,
+            app,
+            desktopCapturer,
+            screen,
+            clipboard,
+          },
+          // A lone "next tab" or "screenshot" keeps SidPilot's own local
+          // command, which works in any app; the island takes them in chains.
+          ownCommand: (text) => !!shortcuts.match(text, config.language),
           driver,
           userData: app.getPath("userData"),
           primary,

@@ -234,7 +234,7 @@ test("screenshots are saved and named", async () => {
   const { actions } = setup();
   assert.match(
     await actions.run({ intent: "screenshot" }),
-    /Screenshot saved · SidPilot 1\.png/,
+    /Screenshot saved and copied · SidPilot 1\.png/,
   );
 });
 
@@ -254,4 +254,28 @@ test("browser names, program files and install folders", () => {
       "C:\\P\\BraveSoftware\\Brave-Browser\\Application\\brave.exe",
     ],
   );
+});
+
+test("a lone tab key or screenshot stays with SidPilot's own local command", async () => {
+  const { LocalCommands } = require("../app/commands");
+  const own = new LocalCommands();
+  const { calls, actions } = setup();
+  const assistant = new Assistant({
+    catalog,
+    actions,
+    ownCommand: (text) => !!own.match(text, "auto"),
+  });
+  for (const text of ["next tab", "go back", "new tab", "take a screenshot"])
+    assert.deepEqual(await assistant.handle(text), { handled: false }, text);
+  // Ones the local commands don't know, and chains, stay with the island.
+  assert.equal((await assistant.handle("close this tab")).handled, true);
+  assert.equal(
+    (await assistant.handle("open youtube then open a new tab")).handled,
+    true,
+  );
+  assert.deepEqual(calls, [
+    ["press", "primary+w"],
+    ["url", "https://www.youtube.com/"],
+    ["press", "primary+t"],
+  ]);
 });

@@ -85,6 +85,8 @@ SidPilot stores names and step templates as plain text in `workflows.json` in it
 | `go back` · `go forward` | Use the browser history. |
 | `address bar` · `find on page` | Focus the location field or search within the page. |
 | `zoom in` · `zoom out` · `reset zoom` | Change the page scale or return to the default. |
+| `close this tab` · `refresh the page` | Windows, island on: close the tab or reload the page, only when Brave, Chrome, Edge, Firefox, Opera or Vivaldi is the window in front. |
+| `open github in brave` · `open brave, open youtube, new tab, open github` | Windows, island on: open a site in a named browser, or run several commands in order. See [Long tasks](../README.md#long-tasks). |
 
 ## Work with text
 
@@ -117,7 +119,7 @@ Try `scroll down` on a long page with the stick at rest. Then try a voice comman
 | Type | Result |
 | --- | --- |
 | `label Look here` | Show a temporary overlay. The text after `label` is literal. |
-| `screenshot` · `take a screenshot` | Copy a primary-screen image to the clipboard, replacing the previous contents. |
+| `screenshot` · `take a screenshot` | Copy a primary-screen image to the clipboard, replacing the previous contents. In a chain of commands (`open youtube and take a screenshot`), the island also saves it as a PNG in Pictures\Screenshots. |
 | `record 3` | Save a silent WebM to Movies or Videos. Choose 1–15 seconds. |
 
 If input goes to the wrong window, use **Stop**, refocus the app and try a single shortcut. Check **Settings → Permissions** for screen capture and desktop control. On Windows, keep the target at normal privileges. On Linux, check [desktop tools and Hyprland bindings](linux.md).

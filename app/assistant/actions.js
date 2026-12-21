@@ -317,7 +317,7 @@ class Actions {
       case "screenshot": {
         if (!this.screenshot) throw Error("Screenshots work on Windows only.");
         const file = await this.screenshot();
-        w.say("Screenshot saved · " + path.basename(file));
+        w.say("Screenshot saved and copied · " + path.basename(file));
         return w.message;
       }
       case "search":

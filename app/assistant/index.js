@@ -5,7 +5,15 @@
 const { parse, handoff, risky } = require("./intents");
 
 class Assistant {
-  constructor({ catalog, actions, brain = null, now = () => Date.now() }) {
+  constructor({
+    catalog,
+    actions,
+    brain = null,
+    now = () => Date.now(),
+    // True for text SidPilot's own local commands handle (see commands.js).
+    ownCommand = () => false,
+  }) {
+    this.ownCommand = ownCommand;
     this.catalog = catalog;
     this.actions = actions;
     this.brain = brain;
@@ -14,6 +22,13 @@ class Assistant {
   // { intent, via } for what the assistant will do, or null to hand over.
   async understand(text, { signal } = {}) {
     const ruled = parse(text, { catalog: this.catalog, now: this.now() });
+    // A lone tab key or screenshot stays with the existing local command,
+    // which works in any app (not only a browser) and copies the screenshot.
+    if (
+      (ruled?.intent === "tab" || ruled?.intent === "screenshot") &&
+      this.ownCommand(text)
+    )
+      return null;
     if (ruled) return { ...ruled, via: "rules" };
     // "open claude and write it a prompt about X": open Claude now, and
     // leave the rest (`rest`) for the screen agent.
