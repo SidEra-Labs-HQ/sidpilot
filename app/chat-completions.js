@@ -4,6 +4,10 @@ const { readMessage, IncompleteResponseError } = require("./chat-stream");
 const { instructions } = require("./realtime");
 const { tool, validate, LocalCommands } = require("./commands");
 
+function screenDebug(...a) {
+  if (process.env.SIDPILOT_DEBUG === "1") console.error("[screen]", ...a);
+}
+
 // This check only adds a hint to the displayed answer. Some gateways leave
 // a closing tool tag and an extra brace after the JSON. Never dispatch it.
 function desktopAsText(content) {
@@ -170,9 +174,12 @@ class ChatCompletions {
       if (!dialogue) this.working = turn;
       for (let i = 0; i < limit; i++) {
         this.arm();
+        let capMs = 0;
         if (!dialogue) {
           this.status("Looking…");
+          const tCap = performance.now();
           const url = await this.frame();
+          capMs = performance.now() - tCap;
           if (turn.signal.aborted) return;
           const hint = this.observe && (await this.observe(url));
           if (turn.signal.aborted) return;
@@ -209,6 +216,7 @@ class ChatCompletions {
           turn.signal,
           AbortSignal.timeout(this.timeout ?? 90000),
         ]);
+        const modelStart = performance.now();
         const res = await this.request(endpoint, {
           method: "POST",
           redirect: "error",
@@ -237,8 +245,23 @@ class ChatCompletions {
             ...this.options?.(),
           }),
         }).catch((e) => {
+          const modelMs = Math.round(performance.now() - modelStart);
+          screenDebug(
+            "model:",
+            this.constructor.label,
+            "failed after",
+            modelMs + "ms",
+          );
           throw Error(this.failure(e));
         });
+        screenDebug(
+          "step",
+          i,
+          "capMs",
+          Math.round(capMs),
+          "modelMs",
+          Math.round(performance.now() - modelStart),
+        );
         if (!res.ok)
           throw Error(
             {

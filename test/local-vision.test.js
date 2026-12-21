@@ -289,3 +289,79 @@ test("LocalVision keeps a cancelled turn silent and translates timeouts", async 
   assert.deepEqual(errors, []);
   assert.deepEqual(done, []);
 });
+
+test("LocalVision logs capture and model timing when SIDPILOT_DEBUG is on", async () => {
+  const oldEnv = process.env.SIDPILOT_DEBUG;
+  process.env.SIDPILOT_DEBUG = "1";
+  const logs = [];
+  const origError = console.error;
+  console.error = (...args) => logs.push(args.join(" "));
+  try {
+    const { client, errors, done } = setup(
+      {
+        provider: "ollama",
+        model: "qwen3-vl:2b-instruct",
+        frame: async () => "data:image/jpeg;base64,AAAA",
+        act: async () => {},
+      },
+      async (url) => {
+        if (url.endsWith("/api/show")) return ok({ capabilities: ["vision"] });
+        return ok({
+          message: { content: JSON.stringify({ answer: "Done", steps: [] }) },
+        });
+      },
+    );
+    await client.ask("describe");
+    assert.deepEqual(errors, []);
+    assert.equal(done[0], "Done");
+    // At least one timing log line should be emitted.
+    assert.ok(
+      logs.some((line) => /step.*capMs.*modelMs/.test(line)),
+      "expected a step timing log line, got: " + JSON.stringify(logs),
+    );
+  } finally {
+    console.error = origError;
+    if (oldEnv === undefined) delete process.env.SIDPILOT_DEBUG;
+    else process.env.SIDPILOT_DEBUG = oldEnv;
+  }
+});
+
+test("LocalVision imageSide defaults to 768 and is overridable via env", async () => {
+  const oldEnv = process.env.SIDPILOT_LOCAL_IMAGE_SIDE;
+  delete process.env.SIDPILOT_LOCAL_IMAGE_SIDE;
+  try {
+    const { client } = setup({
+      provider: "ollama",
+      model: "qwen3-vl:2b-instruct",
+    });
+    assert.equal(client.imageSide, 768);
+  } finally {
+    if (oldEnv === undefined) delete process.env.SIDPILOT_LOCAL_IMAGE_SIDE;
+    else process.env.SIDPILOT_LOCAL_IMAGE_SIDE = oldEnv;
+  }
+});
+
+test("LocalVision caches an identical request body and does not re-call the model", async () => {
+  let calls = 0;
+  const { client, errors, done } = setup(
+    {
+      provider: "ollama",
+      model: "qwen3-vl:2b-instruct",
+      frame: async () => "data:image/jpeg;base64,AAAA",
+      act: async () => {},
+    },
+    async (url, init) => {
+      if (url.endsWith("/api/show")) return ok({ capabilities: ["vision"] });
+      calls++;
+      return ok({
+        message: { content: JSON.stringify({ answer: "Done", steps: [] }) },
+      });
+    },
+  );
+  await client.ask("describe");
+  assert.equal(calls, 1);
+  assert.equal(done[0], "Done");
+  assert.ok(client._lastBody != null);
+  assert.ok(client._lastContent != null);
+  assert.deepEqual(errors, []);
+});

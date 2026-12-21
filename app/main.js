@@ -83,7 +83,7 @@ const { Visibility, watchActiveWindow } = require("./visibility");
 const { Guard, needsReview } = require("./controls/guard");
 const { Numbers, numberCommand } = require("./controls/numbers");
 const { platformAccess } = require("./controls/platform");
-const { pointTarget } = require("./controls/map");
+const { pointTarget, findLabel } = require("./controls/map");
 const { closeLabelWorker } = require("./pointing");
 const { isWorkflow, managesWorkflows, workflow } = require("./workflows");
 const {
@@ -666,8 +666,11 @@ let requestId = 0;
 const requests = new Map();
 ipcMain.on("result", (_, id, value, error) => requests.get(id)?.(value, error));
 async function capture() {
+  const start = performance.now();
   const output = await driver.monitor();
+  const monitorMs = Math.round(performance.now() - start);
   const shot = await driver.screenshot(output.name);
+  const shotMs = Math.round(performance.now() - start) - monitorMs;
   const img = driver.gnome
     ? nativeImage.createFromBitmap(shot.image, {
         width: shot.width,
@@ -675,6 +678,7 @@ async function capture() {
       })
     : nativeImage.createFromBuffer(shot);
   if (img.isEmpty()) throw Error("No screen image from the desktop.");
+  debugLog("capture:", monitorMs + "ms monitor, " + shotMs + "ms shot");
   return img;
 }
 async function media(kind, arg) {
@@ -699,6 +703,7 @@ async function media(kind, arg) {
     return "data:image/jpeg;base64," + img.toJPEG(78).toString("base64");
   }
   return new Promise((resolve, reject) => {
+    const start = performance.now();
     const id = ++requestId;
     const timer = setTimeout(
       () => requests.get(id)?.(null, "Screen capture timed out."),
@@ -707,8 +712,14 @@ async function media(kind, arg) {
     requests.set(id, (value, error) => {
       clearTimeout(timer);
       requests.delete(id);
-      if (error) reject(Error(error));
-      else resolve(value);
+      const elapsedMs = Math.round(performance.now() - start);
+      if (error) {
+        debugLog("media", kind, "failed after", elapsedMs + "ms:", error);
+        reject(Error(error));
+      } else {
+        debugLog("media", kind, "returned after", elapsedMs + "ms");
+        resolve(value);
+      }
     });
     ui("media", { id, kind, arg, fresh: driver.gnome && kind === "record" });
   });
@@ -1108,6 +1119,27 @@ function connect() {
         share && (config.shareControls === true || localModelsOnly),
       ),
     point: (text) => guard.point(text, config.language),
+    // Windows UI Automation fast path: before falling back to vision, check
+    // whether the request names a control already visible in the accessibility
+    // tree. If so, click it directly without sending a screenshot to the model.
+    namedControl: async (text) => {
+      const match =
+        /^(?:click|press|tap)\s+(?:the\s+)?(.{1,60}?)\s*(?:button|control|menu item)?\s*[.?]?$/i.exec(
+          String(text || ""),
+        );
+      if (!match) return null;
+      const name = match[1].trim().toLowerCase();
+      if (!name) return null;
+      try {
+        const items = await guard.map();
+        const item = items.find(
+          (it) => it.role === "button" && it.name.toLowerCase() === name,
+        );
+        return item ? { action: "click", x: item.x, y: item.y } : null;
+      } catch {
+        return null;
+      }
+    },
     partial: (text) => ui("partial", text),
     numbers: (text) => {
       const command = numberCommand(text, numbers.active, config.language);
@@ -1513,11 +1545,29 @@ async function waitInputRelease(token) {
   });
 }
 ipcMain.on("command", (event, input) => runCommand(event, input));
+// Windows UI Automation fast path: click a named control ("click OK", "click
+// the submit button") directly instead of sending a screenshot to the vision
+// model. The click still runs through the normal approval review, so a wrong
+// match is cancelled before any input is sent. Returns null when no control
+// matches, so the caller falls through to the vision model.
+async function uiaNamedClick(input, language) {
+  const match = /^click (?:the )?(.+?)\s*[.!?]?$/i.exec(input.trim());
+  if (!match) return null;
+  const name = match[1].trim();
+  if (!name) return null;
+  const items = await guard.map();
+  if (guard.signal.aborted) return null;
+  const item = findLabel(items, { label: name });
+  if (!item) return null;
+  await guard.select(item);
+  if (guard.signal.aborted) return null;
+  const result = await act([{ action: "click", x: item.x, y: item.y }]);
+  return result || tr("Done");
+}
 // SIDPILOT_DEBUG=1 prints each command's route and result to stderr.
-const debugLog =
-  process.env.SIDPILOT_DEBUG === "1"
-    ? (...a) => console.error("[command]", ...a)
-    : () => {};
+function debugLog(...a) {
+  if (process.env.SIDPILOT_DEBUG === "1") console.error("[command]", ...a);
+}
 async function runCommand(event, input) {
   if (typeof input !== "string" || !input.trim()) return;
   debugLog("input:", JSON.stringify(input));
@@ -1654,6 +1704,24 @@ async function runCommand(event, input) {
         return;
       }
       if (token !== epoch) return;
+      // Windows UI Automation fast path: click a named control directly
+      // instead of sending a screenshot to the vision model. Falls through to
+      // vision when no control matches. The click still requires approval.
+      if (
+        process.platform === "win32" &&
+        !direct &&
+        !step &&
+        !target &&
+        !saved &&
+        !teaching
+      ) {
+        const fast = await uiaNamedClick(input, config.language);
+        if (token !== epoch) return;
+        if (fast !== null) {
+          finish(fast);
+          return;
+        }
+      }
       if (!configured()) {
         finish(tr("Couldn’t match a control in the active window."));
         ui("setup", input);

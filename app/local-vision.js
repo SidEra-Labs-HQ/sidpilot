@@ -12,7 +12,13 @@ const {
   transcribe,
   timeoutError,
 } = require("./local-services");
+const { shrinkImage, localSide } = require("./vercel");
 const modelTimeout = 120000;
+// SIDPILOT_DEBUG=1 logs capture and model time per screen step to stderr.
+function debug(...a) {
+  if (process.env.SIDPILOT_DEBUG === "1") console.error("[local-vision]", ...a);
+}
+
 const format = {
   type: "object",
   properties: {
@@ -64,6 +70,21 @@ class LocalVision {
         transcribe(audio, this.request, signal, this.language, this.tr),
       this.partial && ((text) => this.partial(text)),
     );
+    // Local screenshots are downscaled so the vision model spends less time
+    // on pixels and more on the decision. SIDPILOT_LOCAL_IMAGE_SIDE sets the
+    // longest side in pixels (default 768, matching the measured default).
+    const side = localSide();
+    this.imageSide = side;
+    const rawFrame = this.frame;
+    if (typeof rawFrame === "function") {
+      this.frame = async (...args) =>
+        shrinkImage(await rawFrame(...args), side);
+    }
+    // Cache of the last serialized request body, so an identical prompt (for
+    // example after a correction that did not change the screen) is not
+    // re-sent to the local model.
+    this._lastBody = null;
+    this._lastContent = null;
   }
   voiceReady() {
     return ready("whisper", this.request);
@@ -71,6 +92,11 @@ class LocalVision {
   audio(bytes) {
     if (this.closed) return;
     this.speech.push(bytes);
+  }
+  // Only the copy sent to the model is smaller. Control checks still see the
+  // full frame.
+  modelImage(url) {
+    return this.imageSide ? shrinkImage(url, this.imageSide) : url;
   }
   async complete(messages, point, signal, { textOnly = false } = {}) {
     const studio = this.provider === "studio";
@@ -177,6 +203,17 @@ class LocalVision {
           return;
         }
       }
+      // Windows UI Automation fast path: click a named control directly
+      // without sending a screenshot to the vision model. Review still
+      // applies through the normal act path.
+      if (!audio && this.namedControl) {
+        const fast = await this.namedControl(text);
+        if (fast) {
+          const result = await this.act(validate([fast]), true);
+          if (!signal.aborted) this.done(result || "Done · " + text);
+          return;
+        }
+      }
       if (audio && this.point && (await this.point(text))) {
         if (!signal.aborted) this.done("Marked");
         return;
@@ -225,7 +262,9 @@ class LocalVision {
           if (!answer.trim()) throw Error("Missing local model response.");
           return this.answer(text, answer);
         }
+        const tCap = performance.now();
         const frame = await this.frame();
+        const capMs = performance.now() - tCap;
         if (signal.aborted) return;
         if (
           typeof frame !== "string" ||
@@ -258,8 +297,29 @@ class LocalVision {
                 images: [frame.split(",")[1]],
               },
         );
+        // Prompt caching: if the exact same request body was just sent, reuse
+        // the result instead of another model round trip.
         this.status("Thinking locally…");
-        const content = await this.complete(messages, !!target, signal);
+        let content;
+        const body = JSON.stringify(messages);
+        if (this._lastBody === body && this._lastContent != null) {
+          debug("cached step", i, "capMs", Math.round(capMs));
+          content = this._lastContent;
+        } else {
+          const tModel = performance.now();
+          content = await this.complete(messages, !!target, signal);
+          const modelMs = performance.now() - tModel;
+          debug(
+            "step",
+            i,
+            "capMs",
+            Math.round(capMs),
+            "modelMs",
+            Math.round(modelMs),
+          );
+          this._lastBody = body;
+          this._lastContent = content;
+        }
         if (signal.aborted) return;
         if (target) {
           await this.act(marker(content, target));
