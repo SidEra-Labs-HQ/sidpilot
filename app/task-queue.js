@@ -14,6 +14,25 @@ function queuedText(input) {
   return rest || null;
 }
 
+// A correction to the running screen task: "no, the other one", "actually
+// put it on the right". It adjusts that task instead of replacing it.
+const correction =
+  /^(?:no|nope|not that(?: one)?|actually|instead|wrong(?: one)?|i meant|rather|the other one)\b[,!.:]?\s*/i;
+
+// The correction's words, or null if the input isn't one.
+function correctionText(input) {
+  const text = String(input || "").trim();
+  const m = correction.exec(text);
+  if (!m || text.length > 500) return null;
+  // "No" or "nope" alone is an answer, not a correction.
+  if (
+    !text.slice(m[0].length).trim() &&
+    !/^(?:not that|wrong|the other one)/i.test(text)
+  )
+    return null;
+  return text;
+}
+
 class TaskQueue {
   constructor(max = 5) {
     this.items = [];
@@ -37,4 +56,4 @@ class TaskQueue {
   }
 }
 
-module.exports = { TaskQueue, queuedText };
+module.exports = { TaskQueue, queuedText, correctionText };

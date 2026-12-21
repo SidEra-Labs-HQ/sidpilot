@@ -327,6 +327,13 @@ function validate(steps) {
       const kind = secretIn(s.text);
       if (kind) throw Error(`Paused · SidPilot won’t type ${kind}.`);
     }
+    // Text on a box or line is shown on screen. Same limits as a label.
+    if (["box", "line"].includes(a) && s.text != null) {
+      if (typeof s.text !== "string" || s.text.length > 300)
+        throw Error("Invalid text");
+      const kind = secretIn(s.text);
+      if (kind) throw Error(`Paused · SidPilot won’t show ${kind}.`);
+    }
     if (a === "open") {
       const name = appName(s.text);
       if (!appNames.includes(name)) throw Error("Unsupported app");

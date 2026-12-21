@@ -93,6 +93,8 @@ class ChatCompletions {
     const endpoint = this.constructor.endpoint ?? this.endpoint;
     const turn = pending?.controller ?? new AbortController();
     this.turn = turn;
+    this.notes = [];
+    this.working = null;
     try {
       if (audio && this.speech.recognize) {
         this.arm();
@@ -165,6 +167,7 @@ class ChatCompletions {
       let last = "";
       let repeats = 0;
       const limit = this.maxSteps ?? maxSteps();
+      if (!dialogue) this.working = turn;
       for (let i = 0; i < limit; i++) {
         this.arm();
         if (!dialogue) {
@@ -173,9 +176,23 @@ class ChatCompletions {
           if (turn.signal.aborted) return;
           const hint = this.observe && (await this.observe(url));
           if (turn.signal.aborted) return;
+          // Corrections the user gave while this task ran ("no, the other
+          // one") adjust the task on the next screen instead of restarting it.
+          // They share the first text part, which stays in the history after
+          // the screenshot is dropped, so later steps still see them.
+          const notes = i && turn === this.turn ? this.notes.splice(0) : [];
           const content = [
             i
-              ? { type: "text", text: "Updated screen after your actions." }
+              ? {
+                  type: "text",
+                  text:
+                    "Updated screen after your actions." +
+                    (notes.length
+                      ? " While you were working, the user said: " +
+                        notes.map((n) => JSON.stringify(n)).join(" ") +
+                        ". Treat it as a correction to this task, not a new task, and adjust from this screen."
+                      : ""),
+                }
               : prompt,
             ...(hint ? [{ type: "text", text: hint }] : []),
             // A local model may get a smaller copy. Positions are 0 to 1000
@@ -302,6 +319,8 @@ class ChatCompletions {
           ? this.failure(e)
           : e.message,
       );
+    } finally {
+      if (this.working === turn) this.working = null;
     }
   }
   failure(error) {
@@ -310,6 +329,22 @@ class ChatCompletions {
     return (
       this.tr?.(text, values) ?? text.replace("{provider}", values.provider)
     );
+  }
+  // Accept a correction only while a screen task is running. The note goes
+  // to the model with the next screen; nothing runs because of it alone.
+  correct(text) {
+    const turn = this.turn;
+    if (
+      typeof text !== "string" ||
+      !text.trim() ||
+      !turn ||
+      turn.signal.aborted ||
+      this.working !== turn ||
+      this.notes.length >= 5
+    )
+      return false;
+    this.notes.push(text.trim().slice(0, 500));
+    return true;
   }
   interrupt() {
     this.turn?.abort();

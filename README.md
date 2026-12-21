@@ -10,12 +10,19 @@ SidEra Labs renamed it and added the island (a notch at the top of the screen wi
 reminders and music), a fast local assistant for everyday requests, a local-only mode, and NVIDIA Nemotron and
 Gemini connections (see [What SidEra Labs changed](#what-sidera-labs-changed)).
 
-[Quick start](#quick-start) · [Connections](#choose-a-connection) · [Command line](docs/cli.md) ·
+[Download](#download) · [Quick start](#quick-start) · [Connections](#choose-a-connection) · [Command line](docs/cli.md) ·
 [Test a model](#grade-a-model-on-several-prompts) · [Security and privacy](SECURITY.md) · [Limits](#limits)
+
+## Download
+
+On Windows 10 or 11 (x64), download `SidPilot-<version>-win-x64-Setup.exe` from the
+[latest release](https://github.com/SidEra-Labs-HQ/sidpilot/releases/latest) and run it. A portable zip is there too.
+The installer isn't code-signed yet, so Windows SmartScreen may warn about it. Compare the file with `SHA256SUMS` on
+the release page (`Get-FileHash .\SidPilot-<version>-win-x64-Setup.exe`), then choose **More info → Run anyway**.
 
 ## Quick start
 
-There are no ready-made installers yet. Build it from source with Node.js 22.13 or newer and npm:
+On macOS or Linux, or to build it yourself, use Node.js 22.13 or newer and npm:
 
 ```sh
 git clone https://github.com/SidEra-Labs-HQ/sidpilot.git
@@ -146,6 +153,8 @@ Everyday requests are answered in the island itself, in about a millisecond and 
 | `search for X and open the first result` | Finds X and opens the top result in your browser. |
 | `analyze the pdf completely and then summarize it`, `summarize this page` | Copies the text of the PDF, page or document in front, has the local model summarize it part by part, and shows the summary. A long one opens in Notepad. |
 | `open amazon and find a google pixel watch` | Opens Amazon, then the screen agent clicks the search box, types and presses Enter (your review setting applies). `search amazon for X` still goes straight to the results. |
+| `show me how to add a layer mask` · `where is the share button` · `walk me through exporting a PDF` | Teach mode: the screen agent draws boxes and numbered notes on your screen showing what to click, in order, and clicks or types nothing. The marks stay up for a minute. Say "do it" afterwards to have it act, with your usual reviews. |
+| `no, the other one` · `actually put the legend on the right` (while a screen task runs) | Adjusts the running task instead of starting over. |
 
 Rules handle the usual wording. Other phrasings go to a small local model (Qwen3.5-2B, about 1.2 GB) on `http://127.0.0.1:8092/v1`, which maps them to the same commands in about 1–2 seconds on a laptop CPU. Anything about the screen ("click the blue button") goes to your normal connection. SidPilot starts the small model itself when you tell it where [llama.cpp](https://github.com/ggml-org/llama.cpp)'s `llama-server` and the model file are, and stops it on quit:
 
@@ -160,7 +169,7 @@ Or put `{ "server": "…", "file": "…" }` in `small-model.json` in SidPilot's 
 
 Give SidPilot a whole task in one go: "go to claude and in a new chat ask it to compare the best open vision models", or "open brave, go to github and find repos for screen readers, then open the top one and summarise its README". The steps the rules know (opening Brave, Claude or GitHub) run at once; the rest goes to your connection's screen agent, which is told what already happened, and keeps looking at the screen and acting until the task is done. It can write prompts and messages itself and type them into other apps, asking before it types unless you changed that in Settings. A request to type, run or delete anything goes to the screen agent whole, so nothing opens before you've approved it.
 
-The agent looks at up to 40 screens per request; set `SIDPILOT_MAX_STEPS` (5 to 200) to change that. While a task runs, start a request with "then", "after that" or "next" (`then open spotify`) to queue it for when the task ends, up to 5 at once; any other request replaces the running task, and Stop clears the queue.
+The agent looks at up to 40 screens per request; set `SIDPILOT_MAX_STEPS` (5 to 200) to change that. While a task runs, a correction that starts with "no", "actually", "instead", "not that" or "I meant" adjusts it: on the NVIDIA, Built-in AI and other OpenAI-compatible connections the agent gets it with its next screen and carries on; other connections restart the task from the current screen with the correction added. Start a request with "then", "after that" or "next" (`then open spotify`) to queue it for when the task ends, up to 5 at once; any other request replaces the running task, and Stop clears the queue.
 
 Any app in the Start menu opens by name, including one installed after SidPilot started: an unknown name makes SidPilot read the Start menu again. An app that isn't installed, or whose program is gone, gets "X isn't installed on this PC" and nothing opens. Then "install it" (or "install X", "download X") opens Microsoft Store's search for that app, where you click Get; SidPilot itself downloads and runs nothing. Opening an app that is already open brings its window forward. Press <kbd>Esc</kbd> while the island is working (a Start search, a YouTube lookup, research, a request with several steps) to stop it; nothing more runs.
 
@@ -218,7 +227,8 @@ Grade it on 50 everyday requests with `node scripts/eval-daily.js --small` (add 
   with a live key.
 - **The command line can't shrink screenshots.** In the app, screenshots for NVIDIA are re-encoded to fit. The CLI
   sends 1440-pixel JPEGs, which NVIDIA may reject if they're too large.
-- **No installers or code signing.** Build from source. Windows and macOS will warn about an unsigned app.
+- **No code signing yet.** The Windows installer is unsigned, so SmartScreen warns. macOS and Linux build from
+  source.
 - **Free tiers have limits.** NVIDIA's and Google's free tiers are rate limited and their terms can change.
 
 ## Build and test

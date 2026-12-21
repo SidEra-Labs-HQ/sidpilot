@@ -105,7 +105,12 @@ const {
 const { language, translate } = require("./i18n");
 let locale = "en";
 const tr = (text, values) => translate(locale, text, values);
-const { TaskQueue, queuedText } = require("./task-queue");
+const { TaskQueue, queuedText, correctionText } = require("./task-queue");
+const { teachRequest, teachPrompt, teachCheck } = require("./teach");
+// The running screen task, so a correction can adjust it, and whether it is
+// a teach request (drawing only, nothing clicked or typed).
+let agent = null;
+let teaching = false;
 const tasks = new TaskQueue();
 let visibility;
 // Local-only mode: every request stays on this computer. The saved
@@ -559,6 +564,8 @@ function cancel() {
   if (!numbers.active) clearOverlay();
 }
 function stop(message = "") {
+  agent = null;
+  teaching = false;
   tasks.clear();
   numbers.clear();
   shortcuts.reset();
@@ -588,6 +595,9 @@ function listeningTip() {
 }
 function finish(message) {
   debugLog("result:", JSON.stringify(message));
+  // Voice requests skip runCommand, so teach mode ends with its task.
+  agent = null;
+  teaching = false;
   // The next queued follow-up starts once this one has finished.
   if (tasks.size) {
     const next = tasks.next();
@@ -709,7 +719,9 @@ function mark(s) {
   overlay.showInactive();
   overlay.webContents.send("mark", s);
   clearTimeout(clearMarks);
-  if (s.action !== "numbers") clearMarks = setTimeout(clearOverlay, 7000);
+  // Teach marks stay up long enough to follow them.
+  if (s.action !== "numbers")
+    clearMarks = setTimeout(clearOverlay, teaching ? 60000 : 7000);
 }
 async function openProgram(name) {
   if (folders.includes(name)) {
@@ -770,6 +782,11 @@ async function keyboardTarget(signal) {
   return target;
 }
 async function execute(steps, localOnly, resolveStep) {
+  // Teach mode checks the whole batch before anything runs.
+  if (teaching && !localOnly && !resolveStep) {
+    const refused = teachCheck(steps);
+    if (refused) return refused;
+  }
   disarm();
   if (!localOnly) shortcuts.reset();
   const token = epoch;
@@ -1515,14 +1532,36 @@ async function runCommand(event, input) {
     return;
   }
   if (waylandOnly) return waylandCommand(event, input);
-  const command = numberCommand(input, numbers.active, config.language);
+  // "No, the other one" while the screen agent works adjusts that task. A
+  // model that takes notes gets it with its next screen; otherwise the task
+  // restarts from the current screen with the correction added.
+  let direct = null;
+  const fix = busy && agent ? correctionText(input) : null;
+  if (fix) {
+    if (live === agent.client && live?.correct?.(fix)) {
+      status(tr("Got it") + " · " + fix);
+      return;
+    }
+    direct = { task: agent.task, teach: agent.teach };
+    input = `${agent.task}\n(While you were working, the user said: ${fix}. Treat it as a correction to this task and continue from the current screen.)`;
+  } else {
+    const lesson = teachRequest(input);
+    if (lesson) {
+      input = teachPrompt(lesson);
+      direct = { task: input, teach: true };
+    }
+  }
+  const command = direct
+    ? undefined
+    : numberCommand(input, numbers.active, config.language);
   if (command === undefined) numbers.clear();
-  let step =
-    command === undefined
+  let step = direct
+    ? null
+    : command === undefined
       ? shortcuts.match(input, config.language)
       : { action: "numbers", command };
-  let target = !step && pointTarget(input, config.language);
-  const saved = isWorkflow(input);
+  let target = !direct && !step && pointTarget(input, config.language);
+  const saved = !direct && isWorkflow(input);
   // File operations stay local on GNOME. Replay still requests sharing.
   const localWorkflow = driver.gnome && saved && managesWorkflows(input);
   // "Open <app>" goes to the island first: its catalogue opens installed
@@ -1530,7 +1569,7 @@ async function runCommand(event, input) {
   // is only the fallback. Folders keep the local command.
   const openApp =
     step?.action === "open" && !folders.includes(step.text) && !!island;
-  if (!saved && (!step || openApp) && island) {
+  if (!direct && !saved && (!step || openApp) && island) {
     const token = epoch;
     busy = true;
     ui("busy", true);
@@ -1566,6 +1605,8 @@ async function runCommand(event, input) {
   }
   if (live) live.interrupt();
   else cancel();
+  agent = null;
+  teaching = !!direct?.teach;
   watchEscape();
   clearTimeout(idleTimer);
   const token = epoch;
@@ -1608,7 +1649,7 @@ async function runCommand(event, input) {
         arm();
         status(tr("Looking…"));
       }
-      if (await guard.point(input, config.language)) {
+      if (!direct && (await guard.point(input, config.language))) {
         if (token === epoch) finish(tr("Marked"));
         return;
       }
@@ -1619,6 +1660,7 @@ async function runCommand(event, input) {
         return;
       }
       const client = connect();
+      agent = { client, task: direct?.task ?? input, teach: teaching };
       const request = client.ask(input);
       // Realtime starts its own epoch synchronously inside ask().
       const requestEpoch = epoch;
