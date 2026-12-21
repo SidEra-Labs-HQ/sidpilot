@@ -175,6 +175,17 @@ function control(op, app, { list = topWindows, act = apply } = {}) {
   return targets.length;
 }
 
+// The program file of the window in front, or "" (none, or SidPilot's own).
+function frontProgram() {
+  const a = load();
+  const hwnd = a.foreground();
+  if (!hwnd) return "";
+  const pid = [0];
+  a.pid(hwnd, pid);
+  if (!pid[0] || pid[0] === process.pid) return "";
+  return exeOf(a, pid[0]);
+}
+
 // Minimise every ordinary window (show the desktop).
 function minimizeAll({ list = topWindows, act = apply } = {}) {
   const targets = list();
@@ -201,4 +212,11 @@ function apply(op, hwnd) {
   } else a.show(hwnd, SW[op]);
 }
 
-module.exports = { control, minimizeAll, belongs, programs, topWindows };
+module.exports = {
+  control,
+  minimizeAll,
+  belongs,
+  programs,
+  topWindows,
+  frontProgram,
+};

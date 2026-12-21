@@ -6,6 +6,7 @@ const { siteSearch } = require("./catalog");
 const { readdirSync } = require("node:fs");
 const path = require("node:path");
 const { watchUrl } = require("./youtube");
+const { browsers, browserKey, tabKeys, tabSaid } = require("./browser");
 
 // Windows virtual-key codes for the media keys.
 const vk = {
@@ -75,6 +76,36 @@ function findFiles(query, roots, { limit = 8, maxEntries = 20000 } = {}) {
   return hits.slice(0, limit);
 }
 
+// Steps that would only be undone by the next one: a blank tab right before
+// a site (a site opens in a new tab anyway), and a site's home page right
+// before a search on the same site.
+function plan(parts) {
+  const host = (p) => {
+    try {
+      if (p?.intent === "open.site") return new URL(p.url).host;
+      if (p?.intent === "search") return new URL(searchUrl("x", p.engine)).host;
+    } catch {}
+    return null;
+  };
+  return parts.filter((p, i) => {
+    const next = parts[i + 1];
+    if (!next) return true;
+    if (
+      p.intent === "tab" &&
+      p.op === "new" &&
+      ["open.site", "search", "play"].includes(next.intent)
+    )
+      return false;
+    if (
+      p.intent === "open.site" &&
+      next.intent === "search" &&
+      host(p) === host(next)
+    )
+      return false;
+    return true;
+  });
+}
+
 class Actions {
   constructor({
     widgets,
@@ -90,8 +121,18 @@ class Actions {
     windows = null,
     fileRoots = [],
     now = () => Date.now(),
+    press = null,
+    frontBrowser = null,
+    openIn = null,
+    screenshot = null,
+    sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
   }) {
     Object.assign(this, {
+      press,
+      frontBrowser,
+      openIn,
+      screenshot,
+      sleep,
       startSearch,
       openAppId,
       windows,
@@ -108,6 +149,22 @@ class Actions {
     });
   }
 
+  // A web page, in the browser asked for (or the one this request opened),
+  // else the default browser. Only fixed https URLs.
+  async openUrl(url, browser = null) {
+    if (!/^https:\/\//.test(url)) throw Error("Only https sites open.");
+    const key = browser || this.browser;
+    if (key && this.openIn) {
+      try {
+        await this.openIn(key, url);
+        return;
+      } catch (e) {
+        if (browser) throw e;
+      }
+    }
+    await this.openExternal(url);
+  }
+
   async media(key, times = 1) {
     for (let i = 0; i < times; i++) await this.pressVk(vk[key]);
   }
@@ -120,14 +177,24 @@ class Actions {
       const parts = Array.isArray(intent.parts) ? intent.parts : [];
       if (
         !parts.length ||
-        parts.length > 3 ||
+        parts.length > 12 ||
         parts.some((p) => !p || p.intent === "multi" || p.intent === "research")
       )
         throw Error("Can't do these together.");
       const said = [];
-      for (const part of parts) {
-        if (signal?.aborted) throw Error("Stopped.");
-        said.push(await this.run(part, { signal }));
+      // A site opened after "open brave" opens in Brave, not the default
+      // browser.
+      this.browser = null;
+      try {
+        for (const [i, part] of plan(parts).entries()) {
+          if (signal?.aborted) throw Error("Stopped.");
+          if (i) await this.sleep(this.stepMs ?? 150);
+          said.push(await this.run(part, { signal }));
+          if (part.intent === "open.app")
+            this.browser = browserKey(part.app?.label) ?? this.browser;
+        }
+      } finally {
+        this.browser = null;
       }
       w.say(said.filter(Boolean).join(" · ").slice(0, 160));
       return w.message;
@@ -220,11 +287,41 @@ class Actions {
       case "open.site":
         if (!/^https:\/\//.test(intent.url))
           throw Error("Only https sites open.");
-        await this.openExternal(intent.url);
-        w.say("Opening " + intent.name);
+        await this.openUrl(intent.url, intent.browser);
+        w.say(
+          "Opening " +
+            intent.name +
+            (intent.browser ? " in " + browsers[intent.browser].label : ""),
+        );
         return w.message;
+      case "tab": {
+        const keys = tabKeys[intent.op];
+        if (!keys || !this.press || !this.frontBrowser)
+          throw Error("Tab commands work on Windows only.");
+        // A browser opened a moment ago may still be coming up.
+        let front = await this.frontBrowser();
+        for (let i = 0; !front && this.browser && i < 25; i++) {
+          if (signal?.aborted) throw Error("Stopped.");
+          await this.sleep(200);
+          front = await this.frontBrowser();
+        }
+        if (!front) throw Error("Bring a browser window to the front first.");
+        // Checked again just before the keys, so they never reach another app.
+        if (signal?.aborted) throw Error("Stopped.");
+        if ((await this.frontBrowser()) !== front)
+          throw Error("The browser lost focus. Nothing was pressed.");
+        await this.press(keys);
+        w.say(tabSaid[intent.op]);
+        return w.message;
+      }
+      case "screenshot": {
+        if (!this.screenshot) throw Error("Screenshots work on Windows only.");
+        const file = await this.screenshot();
+        w.say("Screenshot saved · " + path.basename(file));
+        return w.message;
+      }
       case "search":
-        await this.openExternal(searchUrl(intent.query, intent.engine));
+        await this.openUrl(searchUrl(intent.query, intent.engine));
         w.say(
           "Searching " +
             (Object.hasOwn(siteSearch, intent.engine) &&
@@ -247,7 +344,7 @@ class Actions {
             // Offline or YouTube changed: fall back to the results page.
           }
           if (found) {
-            await this.openExternal(watchUrl(found.id));
+            await this.openUrl(watchUrl(found.id));
             w.say(
               found.title ? "Playing " + found.title : "Playing on YouTube",
             );

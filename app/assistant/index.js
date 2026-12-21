@@ -2,7 +2,7 @@
 //   1. rules (instant, no model),
 //   2. the small local model rewrites the request into a rule command,
 //   3. otherwise the request goes on to the screen-reading agent.
-const { parse, risky } = require("./intents");
+const { parse, handoff, risky } = require("./intents");
 
 class Assistant {
   constructor({ catalog, actions, brain = null, now = () => Date.now() }) {
@@ -15,6 +15,17 @@ class Assistant {
   async understand(text, { signal } = {}) {
     const ruled = parse(text, { catalog: this.catalog, now: this.now() });
     if (ruled) return { ...ruled, via: "rules" };
+    // "open claude and write it a prompt about X": open Claude now, and
+    // leave the rest (`rest`) for the screen agent.
+    const split = handoff(text, { catalog: this.catalog, now: this.now() });
+    if (split)
+      return {
+        ...(split.parts.length > 1
+          ? { intent: "multi", parts: split.parts }
+          : split.parts[0]),
+        rest: split.rest,
+        via: "rules",
+      };
     if (!this.brain || !looksLikeOurs(text)) return null;
     try {
       const found = await this.brain.understand(text, {
@@ -27,17 +38,20 @@ class Assistant {
       return null;
     }
   }
-  // { handled: true, intent, message, ms } or { handled: false }.
+  // { handled: true, intent, message, ms, rest? } or { handled: false }.
+  // `rest` is the part of the request still to do, for the screen agent.
   async handle(text, { signal } = {}) {
     const started = performance.now();
     const intent = await this.understand(text, { signal });
     if (!intent) return { handled: false };
-    const message = await this.actions.run(intent, { signal });
+    const { rest, ...run } = intent;
+    const message = await this.actions.run(run, { signal });
     return {
       handled: true,
-      intent,
+      intent: run,
       message,
       ms: Math.round(performance.now() - started),
+      ...(rest && { rest }),
     };
   }
 }

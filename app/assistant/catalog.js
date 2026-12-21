@@ -137,6 +137,7 @@ const siteSearch = {
   google: ["Google", "https://www.google.com/search?q="],
   wikipedia: ["Wikipedia", "https://en.wikipedia.org/w/index.php?search="],
   github: ["GitHub", "https://github.com/search?q="],
+  "github repos": ["GitHub", "https://github.com/search?type=repositories&q="],
   reddit: ["Reddit", "https://www.reddit.com/search/?q="],
   "stack overflow": ["Stack Overflow", "https://stackoverflow.com/search?q="],
   "google maps": ["Google Maps", "https://www.google.com/maps/search/"],

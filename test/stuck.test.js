@@ -65,6 +65,14 @@ test("changing actions keep going until the step limit", async () => {
   const { acted, failed } = await run((n) => [
     { action: "click", x: 10 + n, y: 500 },
   ]);
-  assert.equal(acted.length, 20);
-  assert.match(String(failed?.message ?? failed), /20 steps/);
+  assert.equal(acted.length, 40);
+  assert.match(String(failed?.message ?? failed), /40 steps/);
+});
+
+test("SIDPILOT_MAX_STEPS sets the step limit within 5 to 200", () => {
+  const { maxSteps } = require("../app/chat-completions");
+  assert.equal(maxSteps({}), 40);
+  assert.equal(maxSteps({ SIDPILOT_MAX_STEPS: "80" }), 80);
+  for (const bad of ["2", "500", "abc", "12.5"])
+    assert.equal(maxSteps({ SIDPILOT_MAX_STEPS: bad }), 40, bad);
 });

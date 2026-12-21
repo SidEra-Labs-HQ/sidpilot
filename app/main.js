@@ -104,6 +104,8 @@ const {
 const { language, translate } = require("./i18n");
 let locale = "en";
 const tr = (text, values) => translate(locale, text, values);
+const { TaskQueue, queuedText } = require("./task-queue");
+const tasks = new TaskQueue();
 let visibility;
 // Local-only mode: every request stays on this computer. The saved
 // connection (and any cloud key) is ignored; screen requests go to the
@@ -555,6 +557,7 @@ function cancel() {
   if (!numbers.active) clearOverlay();
 }
 function stop(message = "") {
+  tasks.clear();
   numbers.clear();
   shortcuts.reset();
   clearTimeout(idleTimer);
@@ -583,6 +586,11 @@ function listeningTip() {
 }
 function finish(message) {
   debugLog("result:", JSON.stringify(message));
+  // The next queued follow-up starts once this one has finished.
+  if (tasks.size) {
+    const next = tasks.next();
+    setTimeout(() => runCommand(null, next), 400);
+  }
   if (guard.unverifiedClick)
     message = tr(
       "No visible change near the click. Check the result before continuing.",
@@ -1432,14 +1440,24 @@ const debugLog =
 async function runCommand(event, input) {
   if (typeof input !== "string" || !input.trim()) return;
   debugLog("input:", JSON.stringify(input));
+  // "Then ..." while a task runs waits its turn instead of replacing it.
+  const later = busy ? queuedText(input) : null;
+  if (later) {
+    status(
+      tasks.add(later)
+        ? tr("Queued") + " · " + later
+        : tr("Too many requests waiting. Try again when one finishes."),
+    );
+    return;
+  }
   if (waylandOnly) return waylandCommand(event, input);
   const command = numberCommand(input, numbers.active, config.language);
   if (command === undefined) numbers.clear();
-  const step =
+  let step =
     command === undefined
       ? shortcuts.match(input, config.language)
       : { action: "numbers", command };
-  const target = !step && pointTarget(input, config.language);
+  let target = !step && pointTarget(input, config.language);
   const saved = isWorkflow(input);
   // File operations stay local on GNOME. Replay still requests sharing.
   const localWorkflow = driver.gnome && saved && managesWorkflows(input);
@@ -1459,10 +1477,24 @@ async function runCommand(event, input) {
       .catch((e) => (debugLog("assistant failed:", e.message), null));
     debugLog("assistant:", JSON.stringify(message));
     if (token !== epoch) return;
-    if (message) return finish(message);
+    const rest = message && typeof message === "object" ? message.rest : null;
+    if (message && !rest) return finish(message);
     busy = false;
     ui("busy", false);
     globalShortcut.unregister("Escape");
+    if (rest) {
+      // The assistant did the start ("open claude"); the screen agent does
+      // the rest, told what already happened.
+      if (!configured())
+        return finish(
+          message.message +
+            " · " +
+            tr("Choose a model in Settings to do the rest."),
+        );
+      input = `${rest}\n(SidPilot already did this: ${message.message}. Continue from the current screen.)`;
+      step = null;
+      target = false;
+    }
   }
   if (!saved && !step && !configured() && !target) {
     ui("setup", input);

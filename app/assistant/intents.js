@@ -4,6 +4,7 @@
 // model.
 
 const { siteSearch } = require("./catalog");
+const { browserKey } = require("./browser");
 
 const numbers = {
   a: 1,
@@ -588,6 +589,25 @@ function parseOne(input, { catalog, now = Date.now() } = {}) {
   )
     return { intent: "file.find", query: m[1] };
 
+  // --- GitHub repositories: "find repos for local llm agents"
+  if (
+    (m =
+      /^(?:find|search(?: for)?|look for|look up|show me|get me)\s+(?:some\s+|good\s+|the best\s+|top\s+)?(?:github\s+|open[- ]source\s+)?(?:repos|repositories|github projects|projects on github)\s+(?:for|about|on|that do|that|with|doing|related to)\s+(.+?)(?:\s+on github)?$/.exec(
+        text,
+      ))
+  )
+    return { intent: "search", query: m[1], engine: "github repos" };
+
+  // --- Browser tabs and pages, and screenshots
+  const tab = tabOp(text);
+  if (tab) return { intent: "tab", op: tab };
+  if (
+    /^(?:(?:take|grab|capture|save|get|make)\s+(?:a\s+|me\s+a\s+)?(?:screen ?shot|screen capture|screengrab|picture of (?:the|my) screen)(?: of (?:the|my) screen)?|screen ?shot|capture (?:the|my) (?:whole )?screen)$/.test(
+      text,
+    )
+  )
+    return { intent: "screenshot" };
+
   // --- Windows: close, minimise, maximise, restore, switch to
   if (
     /^(?:minimi[sz]e (?:everything|all(?: (?:the |my )?windows)?)|show (?:me )?(?:the |my )?desktop|hide (?:everything|all(?: (?:the |my )?windows)?))$/.test(
@@ -652,6 +672,27 @@ function parseOne(input, { catalog, now = Date.now() } = {}) {
     const app = catalog.app(m[1], { fuzzy: false });
     if (app) return { intent: "open.app", name: app.label, app };
   }
+  // "open github in brave", "go to youtube in a new tab": the site, in that
+  // browser (a new tab is where a site opens anyway).
+  if (
+    catalog &&
+    (m =
+      /^(?:open up|open|launch|go to|bring up|pull up|show me|take me to|visit|load|head to|navigate to)\s+(.+?)\s+(?:in|on|with|using)\s+(?:a\s+)?(?:new tab|(?:the\s+)?([a-z ]+?))(?:\s+(?:browser|tab))?$/.exec(
+        text,
+      ))
+  ) {
+    const browser = m[2] ? browserKey(m[2]) : null;
+    if (!m[2] || browser) {
+      const url = catalog.site(m[1]) || catalog.site(m[1], { fuzzy: true });
+      if (url)
+        return {
+          intent: "open.site",
+          name: m[1],
+          url,
+          ...(browser && { browser }),
+        };
+    }
+  }
   if (
     (m =
       /^(?:open up|open|opn|oepn|opne|launch|lauch|lanch|start up|start|run|go to|bring up|pull up|fire up|boot up|show me|take me to|visit|load|get me to|head to|navigate to)\s+(.+?)(?:\s+(?:for me|now|app|application|program))?$/.exec(
@@ -694,6 +735,49 @@ function parseOne(input, { catalog, now = Date.now() } = {}) {
     if (startable(text, target) && catalog?.knowsStart?.())
       return { intent: "open.missing", name: target };
   }
+  return null;
+}
+
+// "open another tab", "close this tab", "go back", "refresh": a tab or page
+// command for the browser in front, or null.
+function tabOp(text) {
+  const t = text.replace(
+    /\s+(?:in|on) (?:the |my )?(?:browser|[a-z]+ browser)$/,
+    "",
+  );
+  if (
+    /^(?:open|make|start|add|create|get me)?\s*(?:a |an |one )?(?:another|new|fresh|blank|empty|extra|one more|more)(?: new| blank| empty)? (?:browser )?tab$|^new tab$/.test(
+      t,
+    )
+  )
+    return "new";
+  if (
+    /^close (?:this|the|that|current|the current|my) tab$|^close tab$/.test(t)
+  )
+    return "close";
+  if (/^(?:(?:go|switch|move) to (?:the )?)?next tab$/.test(t)) return "next";
+  if (/^(?:(?:go|switch|move) (?:back )?to (?:the )?)?previous tab$/.test(t))
+    return "previous";
+  if (
+    /^(?:reopen|restore|bring back|undo close|open (?:the )?closed) (?:the |that )?(?:last |closed |last closed )?tab$/.test(
+      t,
+    )
+  )
+    return "reopen";
+  if (
+    /^(?:go )?back(?: a page| one page)?$|^(?:go to )?(?:the )?previous page$/.test(
+      t,
+    )
+  )
+    return "back";
+  if (
+    /^(?:go )?forward(?: a page| one page)?$|^(?:go to )?(?:the )?next page$/.test(
+      t,
+    )
+  )
+    return "forward";
+  if (/^(?:refresh|reload)(?: (?:the|this) (?:page|tab|site)| it)?$/.test(t))
+    return "reload";
   return null;
 }
 
@@ -804,6 +888,13 @@ function searchInSite(raw) {
       return null;
     if (key === "youtube")
       return { intent: "search", query, engine: "youtube" };
+    const repos =
+      key === "github" &&
+      /^(?:some |good |the best |top )?(?:repos|repositories|projects)\s+(?:for|about|on|that do|that|with|doing|related to)\s+(.+)$/i.exec(
+        query,
+      );
+    if (repos)
+      return { intent: "search", query: repos[1], engine: "github repos" };
     return { intent: "search", query, engine: key };
   }
   return null;
@@ -812,7 +903,7 @@ function searchInSite(raw) {
 // One request, or a compound one ("set a timer for 5 minutes and add eggs
 // to my shopping list") whose every part the rules understand. If any part
 // isn't understood, the whole request is parsed as one, or handed over.
-function parse(input, options = {}, depth = 0) {
+function parse(input, options = {}) {
   const raw = String(input).trim();
   if (!raw || raw.length > 300) return null;
   // "open youtube and search for mrbeast and play the most recent video",
@@ -821,7 +912,17 @@ function parse(input, options = {}, depth = 0) {
   if (latest) return latest;
   const inSite = searchInSite(raw);
   if (inSite) return inSite;
-  // "open youtube and search for X" is one YouTube search.
+  const combo = siteCombo(raw, options);
+  if (combo) return combo;
+  const parts = chain(raw, options);
+  if (parts === false) return null;
+  if (parts && parts.length > 1) return { intent: "multi", parts };
+  if (parts) return parts[0];
+  return safe(parseOne(raw, options), raw);
+}
+
+// "open youtube and search for X" is one YouTube search.
+function siteCombo(raw, options) {
   const site =
     /^(?:(?:can|could) you\s+|please\s+)?(?:open|go to|launch|start|pull up)\s+(youtube|spotify)\s*,?\s+(?:and\s+|then\s+|and then\s+)?(search(?: for)?|look up|find|play|put on)\s+(.+?)[?.!]*$/i.exec(
       raw,
@@ -837,32 +938,122 @@ function parse(input, options = {}, depth = 0) {
     const one = parseOne(command, options);
     if (one) return one;
   }
-  if (depth < 2) {
-    for (const sep of raw.matchAll(
-      /\s*,?\s+(?:and then|and also|and|then|also)\s+|\s*;\s*/gi,
-    )) {
-      const left = raw.slice(0, sep.index);
-      const right = raw.slice(sep.index + sep[0].length);
-      // "... and write me a summary" belongs to a research request.
-      if (
-        /^(?:write|give|make|send|get)\s+(?:me\s+)?(?:a\s+)?(?:\w+\s+)?(?:summary|report|overview|rundown|comparison)\b|^summari[sz]e\b/i.test(
-          right,
-        )
-      )
-        continue;
-      const first = safe(parseOne(left, options), left);
-      if (!first) continue;
-      const rest = parse(right, options, depth + 1);
-      // "set a timer and click the button": doing half is worse than asking.
-      if (!rest && command.test(right)) return null;
-      if (!rest) continue;
-      return {
-        intent: "multi",
-        parts: [first, ...(rest.intent === "multi" ? rest.parts : [rest])],
-      };
-    }
-  }
-  return safe(parseOne(raw, options), raw);
+  return undefined;
 }
 
-module.exports = { parse, duration, clock, items, risky };
+// One request without splitting: the whole-request patterns, then the rules.
+function single(raw, options) {
+  return (
+    latestVideo(raw) ||
+    searchInSite(raw) ||
+    (siteCombo(raw, options) ?? safe(parseOne(raw, options), raw))
+  );
+}
+
+// Places a request may split into separate commands. "and", "then", "also",
+// "after that", ";" and "," always; a bare command word ("open youtube open
+// github") only after a command whose target can't run on, see `closed`.
+const explicitCut =
+  /\s*,?\s+(?:and then|and also|and after that|after that|and|then|also|next)\s+|\s*;\s*|\s*,\s*/gi;
+const implicitCut =
+  /\s+(?=(?:open|go to|go back|go forward|launch|close|switch to|search|play|pause|take a|take me|reload|refresh|new tab|minimi[sz]e|maximi[sz]e|visit|navigate)\b)/gi;
+const closed = new Set([
+  "open.app",
+  "open.site",
+  "open.search",
+  "tab",
+  "window",
+  "screenshot",
+  "media",
+  "volume",
+  "time",
+  "date",
+]);
+function cuts(raw) {
+  const out = [];
+  for (const m of raw.matchAll(explicitCut))
+    out.push({ at: m.index, to: m.index + m[0].length, implicit: false });
+  for (const m of raw.matchAll(implicitCut))
+    if (!out.some((c) => m.index >= c.at && m.index < c.to))
+      out.push({ at: m.index, to: m.index + m[0].length, implicit: true });
+  return out
+    .filter((c) => c.at > 0 && c.to < raw.length)
+    .sort((x, y) => x.at - y.at);
+}
+// "... and write me a summary" belongs to a research request.
+const summaryTail =
+  /^(?:write|give|make|send|get)\s+(?:me\s+)?(?:a\s+)?(?:\w+\s+)?(?:summary|report|overview|rundown|comparison)\b|^summari[sz]e\b/i;
+function firstPart(raw, cut, start, options) {
+  const left = raw.slice(start, cut.at);
+  const right = raw.slice(cut.to);
+  if (summaryTail.test(right)) return null;
+  const first = safe(parseOne(left, options), left);
+  if (!first) return null;
+  if (cut.implicit && !closed.has(first.intent)) return null;
+  return first;
+}
+
+// Every command in the request, in order, or null if any piece isn't one.
+// false: one piece is a command the rules can't do ("set a timer and click
+// the button"), so doing only part of it would be worse than asking.
+function chain(raw, options) {
+  const list = cuts(raw);
+  if (!list.length || list.length > 24) return null;
+  const memo = new Map();
+  let half = false;
+  const from = (start) => {
+    if (memo.has(start)) return memo.get(start);
+    memo.set(start, null);
+    let found = null;
+    for (const cut of list) {
+      if (cut.at <= start) continue;
+      const first = firstPart(raw, cut, start, options);
+      if (!first) continue;
+      const rest = from(cut.to);
+      if (rest) {
+        found = [first, ...rest];
+        break;
+      }
+      if (command.test(raw.slice(cut.to))) half = true;
+    }
+    if (!found && start > 0) {
+      const text = raw.slice(start);
+      const one = single(text, options);
+      if (one && one.intent !== "multi") found = [one];
+    }
+    memo.set(start, found);
+    return found;
+  };
+  const parts = from(0);
+  if (parts) return parts.length > 12 ? null : parts;
+  return half ? false : null;
+}
+
+// The commands at the start of a request that the rules can run, and the
+// rest of it for the screen agent: "open claude and start a new chat about
+// X" opens Claude at once and leaves "start a new chat about X". Null unless
+// at least one command matched and something is left.
+function handoff(input, options = {}) {
+  const raw = String(input).trim();
+  if (!raw || raw.length > 2000) return null;
+  // Requests to type, run or delete anything go to the screen agent whole,
+  // which asks first; the fast path never opens a window for them.
+  if (risky.test(raw.toLowerCase().replace(/[’']/g, ""))) return null;
+  const list = cuts(raw.slice(0, 300));
+  const parts = [];
+  let start = 0;
+  for (;;) {
+    const cut = list.find(
+      (c) => c.at > start && firstPart(raw, c, start, options),
+    );
+    if (!cut) break;
+    parts.push(firstPart(raw, cut, start, options));
+    start = cut.to;
+    if (parts.length >= 8) break;
+  }
+  const rest = raw.slice(start).trim();
+  if (!parts.length || !rest) return null;
+  return { parts, rest };
+}
+
+module.exports = { parse, handoff, duration, clock, items, risky, tabOp };

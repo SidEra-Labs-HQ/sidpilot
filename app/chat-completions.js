@@ -57,6 +57,14 @@ function requestFailure(error) {
   }
 }
 
+// Screens the agent may look at for one request. Long tasks ("find repos
+// for X, then open the best one and summarise its README") need more than a
+// quick command. SIDPILOT_MAX_STEPS sets it, from 5 to 200.
+function maxSteps(env = process.env) {
+  const n = Number(env.SIDPILOT_MAX_STEPS);
+  return Number.isInteger(n) && n >= 5 && n <= 200 ? n : 40;
+}
+
 class ChatCompletions {
   constructor(key, callbacks, request = fetch) {
     Object.assign(this, callbacks);
@@ -96,18 +104,24 @@ class ChatCompletions {
         // The fast assistant (timers, lists, music, apps) answers first.
         const assisted = await this.assist?.(text, turn.signal);
         if (turn.signal.aborted) return;
-        if (assisted) {
+        const rest = typeof assisted === "object" ? assisted?.rest : null;
+        if (assisted && !rest) {
           this.done(assisted);
           return;
         }
-        const workflow = this.workflow?.(text);
+        if (rest) {
+          // The assistant did the start; the screen agent does the rest.
+          this.status(assisted.message);
+          text = `${rest}\n(SidPilot already did this: ${assisted.message}. Continue from the current screen.)`;
+        }
+        const workflow = !rest && this.workflow?.(text);
         if (workflow) {
           const result = await workflow;
           if (!turn.signal.aborted) this.done(result);
           return;
         }
-        const step = this.shortcuts.match(text, this.language);
-        const numbered = this.numbers?.(text);
+        const step = !rest && this.shortcuts.match(text, this.language);
+        const numbered = !rest && this.numbers?.(text);
         if (numbered) {
           const result = await numbered;
           if (!turn.signal.aborted) this.done(result);
@@ -120,7 +134,7 @@ class ChatCompletions {
           this.done(result || "Done · " + text);
           return;
         }
-        if (this.point && (await this.point(text))) {
+        if (!rest && this.point && (await this.point(text))) {
           if (!turn.signal.aborted) this.done("Marked");
           return;
         }
@@ -149,7 +163,8 @@ class ChatCompletions {
       const seen = new Set();
       let last = "";
       let repeats = 0;
-      for (let i = 0; i < 20; i++) {
+      const limit = this.maxSteps ?? maxSteps();
+      for (let i = 0; i < limit; i++) {
         this.arm();
         if (!dialogue) {
           this.status("Looking…");
@@ -278,7 +293,7 @@ class ChatCompletions {
           content: result || "Executed",
         });
       }
-      throw Error("Paused after 20 steps.");
+      throw Error(`Paused after ${limit} steps.`);
     } catch (e) {
       if (turn.signal.aborted) return;
       this.fail(
@@ -313,3 +328,4 @@ class ChatCompletions {
   }
 }
 module.exports = ChatCompletions;
+module.exports.maxSteps = maxSteps;

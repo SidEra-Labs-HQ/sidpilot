@@ -13,6 +13,8 @@ const { Researcher, localAsk } = require("./assistant/research");
 const { nowPlaying } = require("./assistant/now-playing");
 const { startSearch } = require("./start-search");
 const windowControl = require("./window-control");
+const { existsSync, mkdirSync, writeFileSync } = require("node:fs");
+const { browserOfExe, browserPaths } = require("./assistant/browser");
 
 // Hold Ctrl and Alt together to talk (virtual-key codes for either side).
 const CTRL = 0x11;
@@ -151,6 +153,52 @@ function start({
     pressVk: async (code) => {
       if (!driver.mediaKey) throw Error("Media keys work on Windows only.");
       driver.mediaKey(code);
+    },
+    // Tab keys, only ever for the browser in front (actions.js checks).
+    press:
+      process.platform === "win32" && driver.press
+        ? async (keys) => driver.press(keys)
+        : null,
+    frontBrowser:
+      process.platform === "win32"
+        ? async () => browserOfExe(windowControl.frontProgram())
+        : null,
+    // A fixed https URL as the one argument to the browser's own program,
+    // found in its usual install folders. No shell.
+    openIn:
+      process.platform === "win32"
+        ? async (key, url) => {
+            const exe = browserPaths(key).find((p) => existsSync(p));
+            if (!exe) throw Error("That browser isn't installed here.");
+            await launchExe(exe, [url]);
+          }
+        : null,
+    // The whole primary screen as a PNG in Pictures\Screenshots. The island
+    // is hidden from captures, so it isn't in the picture.
+    screenshot: async () => {
+      const { desktopCapturer, screen } = electron;
+      const d = screen.getPrimaryDisplay();
+      const size = {
+        width: Math.round(d.size.width * d.scaleFactor),
+        height: Math.round(d.size.height * d.scaleFactor),
+      };
+      const sources = await desktopCapturer.getSources({
+        types: ["screen"],
+        thumbnailSize: size,
+      });
+      const source =
+        sources.find((s) => s.display_id === String(d.id)) || sources[0];
+      if (!source || source.thumbnail.isEmpty())
+        throw Error("Couldn't capture the screen.");
+      const dir = path.join(app.getPath("pictures"), "Screenshots");
+      mkdirSync(dir, { recursive: true });
+      const stamp = new Date()
+        .toISOString()
+        .replace(/[:T]/g, "-")
+        .replace(/\..+$/, "");
+      const file = path.join(dir, `SidPilot ${stamp}.png`);
+      writeFileSync(file, source.thumbnail.toPNG());
+      return file;
     },
     research: (topic, options) => researcher.run(topic, options),
     fileRoots: [
@@ -398,7 +446,9 @@ function start({
     assistant,
     state: (state) => send({ state }),
     level: (level) => send({ level }),
-    // Typed or spoken text: true if the assistant handled it.
+    // Typed or spoken text: the message if the assistant handled it, null if
+    // not, or { message, rest } when it did the start and the screen agent
+    // should do the rest.
     async handle(text, signal) {
       busy?.abort();
       const controller = new AbortController();
@@ -418,12 +468,14 @@ function start({
       if (controller.signal.aborted) return "Stopped";
       if (!intent) return null;
       send({ state: intent.intent === "research" ? "thinking" : "acting" });
+      const { rest, ...run } = intent;
       try {
-        const message = await actions.run(intent, {
+        const message = await actions.run(run, {
           signal: controller.signal,
         });
         send({ state: "idle" });
-        return message;
+        // The rest goes on to the screen agent, which can see what this did.
+        return rest ? { message, rest } : message;
       } catch (e) {
         // Stopped with Esc: stop() already said so.
         if (controller.signal.aborted) return "Stopped";

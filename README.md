@@ -138,6 +138,10 @@ Everyday requests are answered in the island itself, in about a millisecond and 
 | `open spotify` · `open youtube` · `find my resume` | Apps, sites and files. |
 | `close notepad` · `minimize spotify` · `maximize this window` · `switch to word` · `show the desktop` | Window controls for any open app. |
 | `go to walmart and find an alienware laptop` · `search ebay for a ps5` | The store's or site's own search results. |
+| `find repos for local llm agents` | GitHub's repository search for those words. |
+| `open brave and open youtube, open another tab and open github` | Each step in order, with or without "and": Brave opens, then YouTube and GitHub open in Brave. |
+| `open github in chrome` · `new tab` · `close this tab` · `next tab` · `go back` · `refresh` | A site in a named browser (Brave, Chrome, Edge, Firefox, Opera, Vivaldi), and tab keys for the browser in front. |
+| `take a screenshot` | The whole screen as a PNG in Pictures\\Screenshots. |
 | `research the best budget laptops for students` | A cited summary written by the local model. |
 
 Rules handle the usual wording. Other phrasings go to a small local model (Qwen3.5-2B, about 1.2 GB) on `http://127.0.0.1:8092/v1`, which maps them to the same commands in about 1–2 seconds on a laptop CPU. Anything about the screen ("click the blue button") goes to your normal connection. SidPilot starts the small model itself when you tell it where [llama.cpp](https://github.com/ggml-org/llama.cpp)'s `llama-server` and the model file are, and stops it on quit:
@@ -148,6 +152,12 @@ setx SIDPILOT_SMALL_GGUF "C:\path\to\Qwen3.5-2B-Q4_K_M.gguf"
 ```
 
 Or put `{ "server": "…", "file": "…" }` in `small-model.json` in SidPilot's user data folder. Without either, the rules still answer the usual wording.
+
+### Long tasks
+
+Give SidPilot a whole task in one go: "go to claude and in a new chat ask it to compare the best open vision models", or "open brave, go to github and find repos for screen readers, then open the top one and summarise its README". The steps the rules know (opening Brave, Claude or GitHub) run at once; the rest goes to your connection's screen agent, which is told what already happened, and keeps looking at the screen and acting until the task is done. It can write prompts and messages itself and type them into other apps, asking before it types unless you changed that in Settings. A request to type, run or delete anything goes to the screen agent whole, so nothing opens before you've approved it.
+
+The agent looks at up to 40 screens per request; set `SIDPILOT_MAX_STEPS` (5 to 200) to change that. While a task runs, start a request with "then", "after that" or "next" (`then open spotify`) to queue it for when the task ends, up to 5 at once; any other request replaces the running task, and Stop clears the queue.
 
 Any app in the Start menu opens by name, including one installed after SidPilot started: an unknown name makes SidPilot read the Start menu again. An app that isn't installed, or whose program is gone, gets "X isn't installed on this PC" and nothing opens. Opening an app that is already open brings its window forward. Press <kbd>Esc</kbd> while the island is working (a Start search, a YouTube lookup, research, a request with several steps) to stop it; nothing more runs.
 

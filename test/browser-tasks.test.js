@@ -1,0 +1,257 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { Catalog } = require("../app/assistant/catalog");
+const { Widgets } = require("../app/assistant/widgets");
+const { Actions } = require("../app/assistant/actions");
+const { Assistant } = require("../app/assistant");
+const { parse, handoff } = require("../app/assistant/intents");
+const {
+  browserKey,
+  browserOfExe,
+  browserPaths,
+} = require("../app/assistant/browser");
+
+const catalog = new Catalog({
+  installed: { Brave: "C:\\Start Menu\\Brave.lnk" },
+});
+const now = new Date(2026, 11, 20, 14, 0).getTime();
+const p = (text) => parse(text, { catalog, now });
+
+function setup({ front = () => "brave" } = {}) {
+  const calls = [];
+  const widgets = new Widgets({ now: () => now });
+  const actions = new Actions({
+    widgets,
+    now: () => now,
+    openExternal: async (u) => calls.push(["url", u]),
+    openPath: async (x) => calls.push(["path", x]),
+    showItemInFolder: async () => {},
+    launch: async (exe) => calls.push(["launch", exe]),
+    pressVk: async () => {},
+    press: async (keys) => calls.push(["press", keys]),
+    frontBrowser: async () => front(),
+    openIn: async (key, url) => calls.push(["in", key, url]),
+    screenshot: async () => "C:\\Pictures\\Screenshots\\SidPilot 1.png",
+    sleep: async () => {},
+  });
+  return { calls, actions, assistant: new Assistant({ catalog, actions }) };
+}
+
+test("a chain of commands, with or without 'and', runs in order", () => {
+  for (const text of [
+    "open brave and open youtube open another tab and open github",
+    "open brave then go to youtube then open a new tab then go to github",
+    "open brave, open youtube, new tab, open github",
+  ]) {
+    const got = p(text);
+    assert.equal(got?.intent, "multi", text);
+    assert.deepEqual(
+      got.parts.map((x) => x.intent + (x.op ? ":" + x.op : "")),
+      ["open.app", "open.site", "tab:new", "open.site"],
+      text,
+    );
+  }
+});
+
+test("tab, page and screenshot commands", () => {
+  const cases = {
+    "open a new tab": "new",
+    "open another tab": "new",
+    "new tab": "new",
+    "close this tab": "close",
+    "next tab": "next",
+    "switch to the previous tab": "previous",
+    "reopen the closed tab": "reopen",
+    "go back": "back",
+    "go forward": "forward",
+    "refresh the page": "reload",
+  };
+  for (const [text, op] of Object.entries(cases))
+    assert.deepEqual(p(text), { intent: "tab", op }, text);
+  for (const text of ["take a screenshot", "screenshot", "capture my screen"])
+    assert.deepEqual(p(text), { intent: "screenshot" }, text);
+  // "go back to spotify" is still a window switch, not a page back.
+  assert.equal(p("go back to spotify")?.intent, "window");
+});
+
+test("a site in a named browser, and GitHub repository searches", () => {
+  assert.deepEqual(p("open github in brave"), {
+    intent: "open.site",
+    name: "github",
+    url: "https://github.com/",
+    browser: "brave",
+  });
+  assert.equal(p("open youtube in a new tab")?.url, "https://www.youtube.com/");
+  assert.equal(p("open github in my notes"), null);
+  for (const text of [
+    "find repos for local llm agents",
+    "go to github and find repos for local llm agents",
+  ])
+    assert.deepEqual(
+      p(text),
+      { intent: "search", query: "local llm agents", engine: "github repos" },
+      text,
+    );
+});
+
+test("a bare command word splits only after a command with a fixed target", () => {
+  // Free text keeps its words: this is one search, not a search and an open.
+  assert.deepEqual(p("search youtube for how to open a jar"), {
+    intent: "search",
+    query: "how to open a jar",
+    engine: "youtube",
+  });
+  assert.equal(p("set a timer for 5 minutes and click the button"), null);
+});
+
+test("the start of a long task runs now and the rest goes to the screen agent", () => {
+  assert.deepEqual(
+    handoff(
+      "open claude and in a new chat give it this prompt: find the best vision models",
+      { catalog },
+    ),
+    {
+      parts: [
+        { intent: "open.site", name: "claude", url: "https://claude.ai/" },
+      ],
+      rest: "in a new chat give it this prompt: find the best vision models",
+    },
+  );
+  const h = handoff(
+    "open brave, open youtube and play the newest mkbhd video then summarise the comments",
+    { catalog },
+  );
+  assert.deepEqual(
+    h.parts.map((x) => x.intent),
+    ["open.app", "open.site"],
+  );
+  assert.equal(
+    h.rest,
+    "play the newest mkbhd video then summarise the comments",
+  );
+  // Nothing matched, nothing left, or a request to type/run/delete: no split.
+  assert.equal(handoff("summarise this page", { catalog }), null);
+  assert.equal(handoff("open youtube", { catalog }), null);
+  assert.equal(handoff("run cmd and type format c:", { catalog }), null);
+  assert.equal(handoff("open notepad and type my password", { catalog }), null);
+});
+
+test("the assistant reports the rest of a long task", async () => {
+  const { calls, assistant } = setup();
+  const got = await assistant.handle(
+    "go to claude and start a new chat about vision models",
+  );
+  assert.equal(got.handled, true);
+  assert.equal(got.rest, "start a new chat about vision models");
+  assert.deepEqual(calls, [["url", "https://claude.ai/"]]);
+});
+
+test("sites after 'open brave' open in Brave; blank tabs before a site are skipped", async () => {
+  const { calls, actions } = setup();
+  await actions.run(
+    p("open brave and open youtube open another tab and open github"),
+  );
+  assert.deepEqual(calls, [
+    ["path", "C:\\Start Menu\\Brave.lnk"],
+    ["in", "brave", "https://www.youtube.com/"],
+    ["in", "brave", "https://github.com/"],
+  ]);
+});
+
+test("a GitHub home page right before a GitHub search is skipped", async () => {
+  const { calls, actions } = setup();
+  await actions.run({
+    intent: "multi",
+    parts: [
+      { intent: "open.site", name: "github", url: "https://github.com/" },
+      { intent: "search", query: "agents", engine: "github repos" },
+    ],
+  });
+  assert.deepEqual(calls, [
+    ["url", "https://github.com/search?type=repositories&q=agents"],
+  ]);
+});
+
+test("tab keys go only to a browser in front", async () => {
+  const { calls, actions } = setup();
+  assert.match(await actions.run({ intent: "tab", op: "new" }), /New tab/);
+  assert.match(await actions.run({ intent: "tab", op: "close" }), /Closed/);
+  assert.deepEqual(calls, [
+    ["press", "primary+t"],
+    ["press", "primary+w"],
+  ]);
+
+  const none = setup({ front: () => null });
+  await assert.rejects(
+    none.actions.run({ intent: "tab", op: "close" }),
+    /Bring a browser window to the front/,
+  );
+  assert.deepEqual(none.calls, []);
+
+  // Focus moved to another app between the check and the keys: nothing pressed.
+  let n = 0;
+  const moved = setup({ front: () => (n++ ? null : "chrome") });
+  await assert.rejects(
+    moved.actions.run({ intent: "tab", op: "close" }),
+    /lost focus/,
+  );
+  assert.deepEqual(moved.calls, []);
+});
+
+test("a tab command waits for a browser this request just opened", async () => {
+  let n = 0;
+  const { calls, actions } = setup({ front: () => (++n > 3 ? "brave" : null) });
+  await actions.run({
+    intent: "multi",
+    parts: [
+      { intent: "open.app", name: "Brave", app: catalog.app("brave") },
+      { intent: "tab", op: "next" },
+    ],
+  });
+  assert.deepEqual(calls.at(-1), ["press", "primary+tab"]);
+});
+
+test("a named browser that isn't installed falls back only when not asked for", async () => {
+  const calls = [];
+  const actions = new Actions({
+    widgets: new Widgets({ now: () => now }),
+    openExternal: async (u) => calls.push(["url", u]),
+    openIn: async () => {
+      throw Error("That browser isn't installed here.");
+    },
+  });
+  await assert.rejects(
+    actions.run(p("open github in brave")),
+    /isn't installed/,
+  );
+  actions.browser = "brave";
+  await actions.openUrl("https://github.com/");
+  assert.deepEqual(calls, [["url", "https://github.com/"]]);
+  await assert.rejects(actions.openUrl("http://example.com/"), /https/);
+});
+
+test("screenshots are saved and named", async () => {
+  const { actions } = setup();
+  assert.match(
+    await actions.run({ intent: "screenshot" }),
+    /Screenshot saved · SidPilot 1\.png/,
+  );
+});
+
+test("browser names, program files and install folders", () => {
+  assert.equal(browserKey("Brave"), "brave");
+  assert.equal(browserKey("google chrome"), "chrome");
+  assert.equal(browserKey("notepad"), null);
+  assert.equal(
+    browserOfExe("C:\\Program Files\\Mozilla Firefox\\firefox.exe"),
+    "firefox",
+  );
+  assert.equal(browserOfExe("C:\\Windows\\notepad.exe"), null);
+  assert.deepEqual(
+    browserPaths("brave", { LOCALAPPDATA: "C:\\L", ProgramFiles: "C:\\P" }),
+    [
+      "C:\\L\\BraveSoftware\\Brave-Browser\\Application\\brave.exe",
+      "C:\\P\\BraveSoftware\\Brave-Browser\\Application\\brave.exe",
+    ],
+  );
+});
