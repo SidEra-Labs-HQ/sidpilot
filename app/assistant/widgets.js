@@ -14,6 +14,8 @@ const path = require("node:path");
 const maxItems = 50;
 const maxLists = 20;
 const maxText = 120;
+// A long answer (a draft, a summary) is kept whole for the reading view.
+const maxReply = 8000;
 
 // The thumbnail and timeline of what's playing, only when well formed.
 const imageData =
@@ -60,6 +62,7 @@ class Widgets extends EventEmitter {
     this.timers = [];
     this.playing = null;
     this.research = null;
+    this.reply = null;
     this.message = null;
     this.focus = null; // which widget the island shows expanded
     // The latest timer or reminder that went off, until it is dismissed.
@@ -131,6 +134,7 @@ class Widgets extends EventEmitter {
         text: r.text,
       })),
       playing: this.playing && { ...this.playing },
+      reply: this.focus === "reply" ? this.reply : null,
       research: this.research
         ? this.research.summary +
           "\n\n" +
@@ -162,8 +166,24 @@ class Widgets extends EventEmitter {
     if (this.clearAlert()) this.changed();
   }
   say(text, focus = "message") {
+    const full = String(text ?? "").trim();
+    // A long or multi-line answer opens the reading view, whole and
+    // scrollable, instead of a clipped one-line message.
+    if (focus === "message" && (full.length > maxText || full.includes("\n"))) {
+      this.reply = full.slice(0, maxReply);
+      this.message = "";
+      this.changed("reply");
+      return;
+    }
     this.message = clip(text);
     this.changed(focus);
+  }
+  // The text the island's Copy button puts on the clipboard: the open reply
+  // or research, never anything the island sent.
+  copyText() {
+    if (this.focus === "reply") return this.reply || "";
+    if (this.focus === "research") return this.snapshot().research || "";
+    return "";
   }
 
   // ----- lists

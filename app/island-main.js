@@ -26,8 +26,10 @@ const debug =
   process.env.SIDPILOT_DEBUG === "1"
     ? (...a) => console.error("[speech]", ...a)
     : () => {};
-const width = 340;
-const height = 360;
+// Room for the wide reading view; the window lets clicks through outside
+// the island itself.
+const width = 460;
+const height = 620;
 
 function launchExe(exe, args = []) {
   return new Promise((resolve, reject) => {
@@ -417,7 +419,10 @@ function start({
     else if (data.type === "dismissTimer" && Number.isInteger(data.id))
       widgets.dismissTimer(data.id);
     else if (data.type === "dismissAlert") widgets.dismissAlert();
-    else if (
+    else if (data.type === "copy") {
+      const text = widgets.copyText();
+      if (text) electron.clipboard?.writeText(text);
+    } else if (
       data.type === "media" &&
       ["playpause", "next", "previous"].includes(data.key)
     )

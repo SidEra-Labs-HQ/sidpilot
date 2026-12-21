@@ -607,3 +607,57 @@ test("the island is a curved black pill around the S, and may show thumbnails", 
   );
   assert.match(html, /img-src 'self' data:/);
 });
+
+test("a long reply shows as formatted, scrollable text with Copy and Close", () => {
+  const island = loadIsland();
+  const reply = [
+    "# Summary",
+    "The report covers **three** things:",
+    "- costs",
+    "- timing",
+    "1. first step",
+    "2. second step",
+    "",
+    "Best,\nSid",
+    "https://example.com/a",
+  ].join("\n");
+  island.update({ widgets: snapshot({ focus: "reply", message: "", reply }) });
+  const { panel, widget } = island.ids;
+  assert.equal(panel.hidden, false);
+  assert.equal(widget.classList.contains("long"), true);
+  assert.equal(island.ids.island.classList.contains("wide"), true);
+  assert.equal(island.ids.island.style.width, "440px");
+  const box = widget.find((e) => e.className === "reply");
+  const tags = box.children.map((c) => c.tag);
+  assert.deepEqual(tags, ["h4", "p", "ul", "ol", "p", "p"]);
+  assert.equal(box.children[2].children.length, 2);
+  assert.equal(
+    box.children[1]
+      .find((e) => e.tag === "strong")
+      .text()
+      .trim(),
+    "three",
+  );
+  assert.equal(box.children[5].className, "src");
+  // Long enough to read, not the 6 seconds of a status line.
+  island.advance(10000);
+  assert.equal(panel.hidden, false);
+  // The same reply refreshed in the background keeps the reader's place.
+  box.scrollTop = 120;
+  island.update({
+    widgets: snapshot({ focus: "reply", message: "", reply, quiet: true }),
+  });
+  const again = widget.find((e) => e.className === "reply");
+  assert.notEqual(again, box);
+  assert.equal(again.scrollTop, 120);
+  const copy = widget.find(
+    (e) => e.tag === "button" && e.text().includes("Copy"),
+  );
+  copy.fire("click");
+  assert.deepEqual(island.sent.at(-1), { type: "copy" });
+  const close = widget.find(
+    (e) => e.tag === "button" && e.text().includes("Close"),
+  );
+  close.fire("click");
+  assert.equal(panel.hidden, true);
+});

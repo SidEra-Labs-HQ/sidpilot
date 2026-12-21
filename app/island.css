@@ -5,7 +5,8 @@ body {
   overflow: hidden;
   user-select: none;
   font:
-    13px/1.35 "Segoe UI Variable",
+    13.5px/1.45 "Segoe UI Variable Text",
+    "Segoe UI Variable",
     "Segoe UI",
     system-ui,
     sans-serif;
@@ -84,7 +85,7 @@ body {
 #panel {
   box-sizing: border-box;
   width: 320px;
-  padding: 12px 16px 14px;
+  padding: 12px 18px 16px;
   /* Inside the black island: no card of its own. */
   background: transparent;
   animation: open 0.32s ease-out;
@@ -321,10 +322,89 @@ li.done .tick {
 .when {
   opacity: 0.65;
 }
-.research {
-  white-space: pre-wrap;
+/* The reading view: long answers, drafts, summaries and research. The
+   text scrolls inside the panel; Copy and Close stay below it. */
+#island.wide #panel {
+  width: 440px;
+  padding: 14px 20px 16px;
+}
+#widget.long {
+  max-height: none;
+  overflow: visible;
+}
+.reply {
+  max-height: min(380px, calc(100vh - 150px));
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  padding: 2px 10px 4px 2px;
+  user-select: text;
+  cursor: text;
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: #dfe6f5;
   overflow-wrap: anywhere;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.35) transparent;
+  /* Fades the last line so it's clear there is more to scroll. */
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 18px), transparent);
+}
+.reply:focus-visible {
+  outline: 1px solid rgba(47, 123, 255, 0.6);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+.reply p {
+  margin: 0 0 10px;
+  white-space: pre-line;
+}
+.reply h4 {
+  margin: 12px 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #fff;
+}
+.reply h4:first-child {
+  margin-top: 0;
+}
+.reply strong {
+  font-weight: 600;
+  color: #fff;
+}
+.reply ul,
+.reply ol {
+  margin: 0 0 10px;
+  padding-left: 20px;
+}
+.reply ul {
+  list-style: disc;
+}
+.reply ol {
+  list-style: decimal;
+}
+.reply li {
+  display: list-item;
+  padding: 2px 0;
+  border: 0;
+}
+.reply li::marker {
+  color: rgba(238, 243, 255, 0.5);
+}
+.reply .src {
+  margin: 0 0 4px;
   font-size: 12px;
+  color: rgba(238, 243, 255, 0.55);
+}
+.tools {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+.tools button {
+  padding: 4px 14px;
+  font-size: 12.5px;
 }
 .timer + .timer {
   margin-top: 6px;

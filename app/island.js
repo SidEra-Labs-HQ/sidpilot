@@ -167,7 +167,10 @@ function layout() {
   islandEl.classList.toggle("talk", talk);
   const topH = talk ? 104 : open ? 44 : 36;
   topEl.style.height = topH + "px";
-  islandEl.style.width = (open ? 320 : talk ? 190 : 136) + "px";
+  // The reading view is wider, for drafts and summaries.
+  const wide = open && widgetEl.classList.contains("long");
+  islandEl.classList.toggle("wide", wide);
+  islandEl.style.width = (open ? (wide ? 440 : 320) : talk ? 190 : 136) + "px";
   islandEl.style.height = topH + (open ? panel.scrollHeight || 0 : 0) + "px";
   syncTuck();
   topEl.setAttribute("aria-expanded", String(open));
@@ -630,6 +633,82 @@ function player(p) {
 function empty(text) {
   return el("p", { class: "empty" }, text);
 }
+// ----- the reading view: a long answer, a draft or research, laid out as
+// paragraphs, lists and headings. Built from text nodes only, never HTML.
+const READING = new Set(["reply", "research"]);
+let replyBox = null;
+let replyScroll = 0;
+let replyText = "";
+let shownText = "";
+function inline(text) {
+  // **bold** becomes <strong>; everything else stays plain text.
+  const parts = String(text).split(/\*\*([^*]+)\*\*/);
+  return parts.map((p, i) => (i % 2 ? el("strong", {}, p) : p));
+}
+function richText(text) {
+  const box = el("div", { class: "reply", tabindex: "0" });
+  let list = null;
+  let listTag = "";
+  let para = [];
+  const flush = () => {
+    if (para.length) box.append(el("p", {}, ...inline(para.join("\n"))));
+    para = [];
+  };
+  for (const raw of String(text).split("\n")) {
+    const line = raw.replace(/\s+$/, "");
+    const bullet = /^\s*(?:[-*•]|(\d+)[.)])\s+(.*)$/.exec(line);
+    const heading = /^\s*#{1,6}\s+(.*)$/.exec(line);
+    if (bullet) {
+      flush();
+      const tag = bullet[1] ? "ol" : "ul";
+      if (!list || listTag !== tag) {
+        list = el(tag);
+        listTag = tag;
+        box.append(list);
+      }
+      list.append(el("li", {}, ...inline(bullet[2])));
+      continue;
+    }
+    list = null;
+    if (heading) {
+      flush();
+      box.append(el("h4", {}, ...inline(heading[1])));
+    } else if (!line.trim()) flush();
+    else if (/^https?:\/\/\S+$/.test(line.trim())) {
+      flush();
+      box.append(el("p", { class: "src" }, line.trim()));
+    } else para.push(line);
+  }
+  flush();
+  return box;
+}
+function readingView(text) {
+  shownText = text;
+  replyBox = richText(text);
+  const copy = el(
+    "button",
+    {
+      type: "button",
+      onclick: () => {
+        window.island.action({ type: "copy" });
+        copy.textContent = "Copied";
+      },
+    },
+    "Copy",
+  );
+  const close = el(
+    "button",
+    { type: "button", onclick: () => hidePanel() },
+    "Close",
+  );
+  return [replyBox, el("div", { class: "tools" }, copy, close)];
+}
+// Long enough to read: about 3.5 words a second, from 20 s to 3 minutes.
+// The panel also stays while the pointer is over it.
+function readingSeconds(text) {
+  const words = String(text || "").split(/\s+/).length;
+  return Math.min(180, Math.max(20, Math.round(words / 3.5) + 8));
+}
 function clockText(seconds) {
   const h = Math.floor(seconds / 3600);
   const m = Math.floor((seconds % 3600) / 60);
@@ -702,6 +781,10 @@ function listView(name, items) {
 
 function renderWidget() {
   const scroller = widgetEl.scrollTop;
+  // Keep the reader's place in a long answer across background refreshes.
+  if (replyBox) replyScroll = replyBox.scrollTop || 0;
+  const oldReply = replyBox;
+  replyBox = null;
   widgetEl.replaceChildren();
   if (!snap && !view) return layout();
   const data = snap || BLANK;
@@ -787,8 +870,16 @@ function renderWidget() {
       data.playing ? player(data.playing) : empty("Nothing playing"),
     );
   } else if (focus === "research" && data.research) {
-    widgetEl.append(el("div", { class: "research" }, data.research));
+    widgetEl.append(...readingView(data.research));
+  } else if (focus === "reply" && data.reply) {
+    widgetEl.append(...readingView(data.reply));
   }
+  widgetEl.classList.toggle("long", !!replyBox);
+  // Same answer: same place. A new answer starts at the top.
+  if (replyBox && oldReply && shownText === replyText)
+    replyBox.scrollTop = replyScroll;
+  else replyScroll = 0;
+  replyText = replyBox ? shownText : "";
   // Keep the reader's place when a list or countdown re-renders.
   widgetEl.scrollTop = scroller;
   layout();
@@ -995,7 +1086,15 @@ window.island.on((data) => {
     renderWidget();
     const fresh = snap.alert && snap.alert.seq !== lastAlert;
     if (snap.alert) lastAlert = snap.alert.seq;
-    showPanel(fresh ? 30 : snap.focus && snap.focus !== "message" ? 15 : 6);
+    showPanel(
+      fresh
+        ? 30
+        : READING.has(snap.focus)
+          ? readingSeconds(snap.reply || snap.research)
+          : snap.focus && snap.focus !== "message"
+            ? 15
+            : 6,
+    );
     if (fresh && !panel.hidden) ring();
   }
 });

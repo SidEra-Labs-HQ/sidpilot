@@ -214,3 +214,26 @@ test("now playing keeps a thumbnail and timeline, never a non-image", () => {
   assert.equal(changes.at(-1).playing.art, undefined);
   assert.equal(changes.at(-1).playing.position, undefined);
 });
+
+test("a long answer opens the reading view whole; short ones stay a line", () => {
+  const { w, changes } = setup();
+  const draft =
+    "Dear Ms. Rao,\n\n" + "I am writing about the role. ".repeat(20);
+  w.say(draft);
+  const s = changes.at(-1);
+  assert.equal(s.focus, "reply");
+  assert.equal(s.reply, draft.trim());
+  assert.equal(s.message, "");
+  assert.equal(w.copyText(), draft.trim());
+  // Status lines and short replies keep the one-line message.
+  w.say("Looking…");
+  assert.equal(changes.at(-1).focus, "message");
+  assert.equal(changes.at(-1).reply, null);
+  assert.equal(w.copyText(), "");
+  // Very long text is capped.
+  w.say("x".repeat(20000));
+  assert.equal(changes.at(-1).reply.length, 8000);
+  // Research progress lines aren't turned into replies.
+  w.say("Reading 3 pages about a very long topic name ".repeat(5), "research");
+  assert.equal(changes.at(-1).focus, "research");
+});
