@@ -191,6 +191,23 @@ function parseOne(input, { catalog, now = Date.now() } = {}) {
         ? glued[1] + " " + glued[2]
         : text;
 
+  // --- Install an app: Microsoft Store search, where the person clicks Get.
+  // "it" or "that" means the app that just wasn't installed.
+  const install =
+    /^(?:install|download|get)\s+(?:me\s+)?(?:the\s+)?(?:app\s+)?(.+?)(?:\s+app)?(?:\s+(?:on|to|for)\s+(?:this|my)\s+(?:pc|computer|laptop))?$/.exec(
+      text,
+    );
+  if (install) {
+    const name = install[1];
+    if (/^(?:it|that|this|that app|this app|them)$/.test(name))
+      return { intent: "install", name: null };
+    if (
+      /^[a-z0-9][a-z0-9 .&'+-]{1,39}$/.test(name) &&
+      name.split(" ").length <= 4
+    )
+      return { intent: "install", name };
+  }
+
   // --- Time and date
   if (
     /^(?:what(?:s| is) the time|what time is it|time|tell me the time|(?:do you )?(?:have|got) the time|whats the time)$/.test(

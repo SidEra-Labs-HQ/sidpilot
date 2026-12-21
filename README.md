@@ -159,7 +159,7 @@ Give SidPilot a whole task in one go: "go to claude and in a new chat ask it to 
 
 The agent looks at up to 40 screens per request; set `SIDPILOT_MAX_STEPS` (5 to 200) to change that. While a task runs, start a request with "then", "after that" or "next" (`then open spotify`) to queue it for when the task ends, up to 5 at once; any other request replaces the running task, and Stop clears the queue.
 
-Any app in the Start menu opens by name, including one installed after SidPilot started: an unknown name makes SidPilot read the Start menu again. An app that isn't installed, or whose program is gone, gets "X isn't installed on this PC" and nothing opens. Opening an app that is already open brings its window forward. Press <kbd>Esc</kbd> while the island is working (a Start search, a YouTube lookup, research, a request with several steps) to stop it; nothing more runs.
+Any app in the Start menu opens by name, including one installed after SidPilot started: an unknown name makes SidPilot read the Start menu again. An app that isn't installed, or whose program is gone, gets "X isn't installed on this PC" and nothing opens. Then "install it" (or "install X", "download X") opens Microsoft Store's search for that app, where you click Get; SidPilot itself downloads and runs nothing. Opening an app that is already open brings its window forward. Press <kbd>Esc</kbd> while the island is working (a Start search, a YouTube lookup, research, a request with several steps) to stop it; nothing more runs.
 
 ### Built-in AI (no key, no account)
 

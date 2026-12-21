@@ -280,3 +280,32 @@ test("a lone tab key or screenshot stays with SidPilot's own local command", asy
     ["press", "primary+t"],
   ]);
 });
+
+test("'install it' after a missing app opens that app in Microsoft Store", async () => {
+  const known = new Catalog({
+    installed: { Brave: "C:\\Start Menu\\Brave.lnk" },
+  });
+  known.knowsStart = () => true;
+  const calls = [];
+  const actions = new Actions({
+    widgets: new Widgets({ now: () => now }),
+    now: () => now,
+    openExternal: async (u) => calls.push(u),
+    sleep: async () => {},
+  });
+  const assistant = new Assistant({ catalog: known, actions });
+  await assert.rejects(
+    assistant.handle("open discord"),
+    /Discord isn't installed on this PC\. Say "install it"/,
+  );
+  const got = await assistant.handle("can you install it");
+  assert.equal(got.intent.intent, "install");
+  assert.deepEqual(calls, ["ms-windows-store://search/?query=Discord"]);
+  assert.match(got.message, /Microsoft Store for Discord/);
+  // Never a web search, and "it" with nothing before it asks which app.
+  const fresh = new Assistant({ catalog: known, actions });
+  assert.match((await fresh.handle("install it")).message, /Install what/);
+  await fresh.handle("install spotify");
+  assert.equal(calls.at(-1), "ms-windows-store://search/?query=Spotify");
+  assert.equal(calls.length, 2);
+});

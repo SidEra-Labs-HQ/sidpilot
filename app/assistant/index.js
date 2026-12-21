@@ -60,6 +60,11 @@ class Assistant {
     const intent = await this.understand(text, { signal });
     if (!intent) return { handled: false };
     const { rest, ...run } = intent;
+    // "install it" right after "X isn't installed" means X.
+    if (run.intent === "install" && !run.name && this.missing)
+      run.name = this.missing;
+    if (run.intent === "open.missing") this.missing = run.name;
+    else if (run.intent !== "install") this.missing = null;
     const message = await this.actions.run(run, { signal });
     return {
       handled: true,

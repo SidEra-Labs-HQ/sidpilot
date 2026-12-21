@@ -282,7 +282,23 @@ class Actions {
       }
       case "open.missing": {
         const name = intent.name.replace(/\b\w/g, (c) => c.toUpperCase());
-        throw Error(`${name} isn't installed on this PC.`);
+        throw Error(
+          `${name} isn't installed on this PC. Say "install it" to get it.`,
+        );
+      }
+      case "install": {
+        if (!intent.name) {
+          w.say('Install what? Say "install" and the app\'s name.');
+          return w.message;
+        }
+        const name = intent.name.replace(/\b\w/g, (c) => c.toUpperCase());
+        // The Store page is where the person chooses to install; nothing is
+        // downloaded or run by SidPilot itself.
+        await this.openExternal(
+          "ms-windows-store://search/?query=" + encodeURIComponent(name),
+        );
+        w.say(`Opened Microsoft Store for ${name} · click Get to install`);
+        return w.message;
       }
       case "open.site":
         if (!/^https:\/\//.test(intent.url))
