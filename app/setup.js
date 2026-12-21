@@ -263,6 +263,10 @@ async function renderMemories() {
   $("dictationRow").hidden = false;
   $("dictationHotkeyRow").hidden = !dtEnabled;
   $("dictationHotkeyHint").hidden = !dtEnabled;
+
+  // Spoken replies UI
+  $("spokenReplies").checked = !!prefs.spokenReplies;
+  $("spokenRepliesRow").hidden = false;
 }
 
 async function editMemory(id, current) {
@@ -908,6 +912,8 @@ async function save(listen) {
           return {};
         }
       })(),
+      spokenReplies:
+        !$("spokenRepliesRow").hidden && $("spokenReplies").checked,
       autoListen: canSpeak() && $("autoListen").checked && (!first || start),
     });
     applyLanguage(prefs);

@@ -71,6 +71,7 @@ const {
 } = require("./memories");
 const { Dictation } = require("./dictation");
 const { VoiceEdit } = require("./voice-edit");
+const { tts } = require("./tts");
 const { Subscription, Server } = require("./codex");
 const { OpenRouter, catalog } = require("./openrouter");
 const { TrustedRouter, trustedRouterModels } = require("./trustedrouter");
@@ -401,6 +402,7 @@ function settings() {
     dictationEnabled: config.dictationEnabled === true,
     dictationHotkey: config.dictationHotkey || "",
     dictationVocabulary: config.dictationVocabulary || {},
+    spokenReplies: config.spokenReplies === true,
     memories: loadMemories(app.getPath("userData")),
     shareMemories: config.shareMemories === true,
     onboarded: onboarded(config, localModelsOnly),
@@ -589,6 +591,7 @@ function stop(message = "") {
   clearTimeout(idleTimer);
   clearTimeout(escapeTimer);
   cancel();
+  tts.stop();
   live?.close();
   live = null;
   // Ends GNOME's screen sharing. Only a new command or voice session opens it.
@@ -634,6 +637,10 @@ function finish(message) {
   status(message);
   ui("busy", false);
   island?.state(voice ? "listening" : "idle");
+  // Speak short answers aloud when spoken replies are enabled.
+  if (!voice && config.spokenReplies && message && message.length < 200) {
+    tts.speak(message);
+  }
   if (!voice) {
     if (!numbers.active) globalShortcut.unregister("Escape");
     ui("release");
@@ -1309,6 +1316,8 @@ setupHandler("save", (_, prefs) => {
     typeof prefs.dictationVocabulary === "object"
   )
     next.dictationVocabulary = prefs.dictationVocabulary;
+  if (typeof prefs.spokenReplies === "boolean")
+    next.spokenReplies = prefs.spokenReplies;
   if (prefs.provider === "openrouter") {
     const entry = routerList?.find((m) => m.id === prefs.model);
     next.routerAudio = entry?.audio ?? prefs.model === defaults.openrouter;
@@ -1415,6 +1424,7 @@ function audioLevel(bytes) {
 function pushToTalk(down, tap) {
   if (down) {
     if (!voice) ui("listen");
+    tts.stop();
     return;
   }
   if (tap || !live?.speech?.end) return;
