@@ -132,7 +132,7 @@ test("DeepSeek failures name DeepSeek", async () => {
   assert.match(errors[0], /DeepSeek API key/);
   assert.match(errors[1], /DeepSeek needs more credits/);
   assert.match(errors[2], /DeepSeek rate limit/);
-  assert.match(errors[3], /DeepSeek returned 500/);
+  assert.match(errors[3], /DeepSeek is busy or down right now \(500\)/);
 });
 
 test("model list keeps only image models and sends the key", async () => {

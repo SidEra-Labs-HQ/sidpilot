@@ -58,7 +58,7 @@ const defaults = {
   api: "gpt-realtime-2.1",
   vercel: "google/gemini-4-neon-fast",
   deepseek: "deepseek-flash",
-  nvidia: "nvidia/nemotron-nano-12b-v2-vl",
+  nvidia: "nvidia/nemotron-3.5-super-vl-120b-a12b",
   custom: "",
   openrouter: "google/gemini-4-neon",
   trustedrouter: "anthropic/claude-haiku-5.5",

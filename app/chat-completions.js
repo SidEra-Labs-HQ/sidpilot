@@ -69,6 +69,95 @@ function maxSteps(env = process.env) {
   return Number.isInteger(n) && n >= 5 && n <= 200 ? n : 40;
 }
 
+// A task can run for a long time on a slow local model, but not forever.
+// SIDPILOT_TASK_MINUTES sets the limit, from 1 to 240.
+function taskMinutes(env = process.env) {
+  const n = Number(env.SIDPILOT_TASK_MINUTES);
+  return Number.isInteger(n) && n >= 1 && n <= 240 ? n : 60;
+}
+
+// Bounded retry of the model request only. Nothing on screen has run for
+// this step yet, so trying again repeats no click or typing.
+const RETRIES = 2;
+const MAX_RETRY_MS = 10000;
+const RETRY_STATUS = new Set([429, 500, 502, 503, 504]);
+const RETRY_NETWORK = new Set([
+  "ECONNRESET",
+  "EPIPE",
+  "EAI_AGAIN",
+  "ETIMEDOUT",
+  "UND_ERR_SOCKET",
+  "UND_ERR_CONNECT_TIMEOUT",
+]);
+
+// 500 ms, then 1 s, doubling to at most 10 s, with 10% jitter.
+function retryDelay(attempt, random = Math.random) {
+  const base = Math.min(MAX_RETRY_MS, 500 * 2 ** attempt);
+  return Math.min(MAX_RETRY_MS, Math.round(base * (0.9 + 0.2 * random())));
+}
+
+// How long to wait before trying again, or null to give up now.
+function retryWait(error, res, attempt, random) {
+  if (attempt >= RETRIES) return null;
+  if (error) {
+    // Our own timeout or a stop is never retried.
+    if (error.name === "TimeoutError" || error.name === "AbortError")
+      return null;
+    return RETRY_NETWORK.has(error.cause?.code)
+      ? retryDelay(attempt, random)
+      : null;
+  }
+  if (!RETRY_STATUS.has(res.status)) return null;
+  const header = res.headers?.get?.("retry-after");
+  if (header != null && header !== "") {
+    const seconds = Number(header);
+    const ms = Number.isFinite(seconds)
+      ? seconds * 1000
+      : Date.parse(header) - Date.now();
+    // Never retry earlier than the server asked; give up if that is too long.
+    if (Number.isFinite(ms) && ms > 0)
+      return ms <= MAX_RETRY_MS ? Math.ceil(ms) : null;
+  }
+  return retryDelay(attempt, random);
+}
+
+function sleep(ms, signal) {
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal?.addEventListener("abort", done, { once: true });
+  });
+}
+
+// Busy servers and retired models need different fixes, so say which one it is.
+function httpFailure(label, status) {
+  const known = {
+    401: "Check your " + label + " API key.",
+    402: label + " needs more credits.",
+    429: label + " rate limit reached. Try again shortly.",
+  }[status];
+  if (known) return known;
+  if ([500, 502, 503, 504].includes(status))
+    return (
+      label +
+      " is busy or down right now (" +
+      status +
+      "). Try again in a minute."
+    );
+  if (status === 404 || status === 410)
+    return (
+      label +
+      " no longer offers this model (" +
+      status +
+      "). Choose another model in Settings."
+    );
+  return label + " returned " + status + ". Check model availability.";
+}
+
 class ChatCompletions {
   constructor(key, callbacks, request = fetch) {
     Object.assign(this, callbacks);
@@ -176,8 +265,13 @@ class ChatCompletions {
       let last = "";
       let repeats = 0;
       const limit = this.maxSteps ?? maxSteps();
+      const now = this.now ?? Date.now;
+      const started = now();
+      const minutes = this.taskMinutes ?? taskMinutes();
       if (!dialogue) this.working = turn;
       for (let i = 0; i < limit; i++) {
+        if (i && now() - started > minutes * 60000)
+          throw Error(`Paused after ${minutes} minutes.`);
         this.arm();
         let capMs = 0;
         if (!dialogue) {
@@ -217,65 +311,78 @@ class ChatCompletions {
           messages.push({ role: "user", content });
         }
         this.status("Thinking…");
-        const requestSignal = AbortSignal.any([
-          turn.signal,
-          AbortSignal.timeout(this.timeout ?? 90000),
-        ]);
-        const modelStart = performance.now();
-        const res = await this.request(endpoint, {
-          method: "POST",
-          redirect: "error",
-          signal: requestSignal,
-          headers: {
-            ...(this.key ? { Authorization: "Bearer " + this.key } : {}),
-            "Content-Type": "application/json",
-            ...this.constructor.headers,
-          },
-          body: JSON.stringify({
-            model: this.model,
-            ...(this.constructor.stream ? { stream: true } : {}),
-            messages,
-            tools: dialogue
-              ? undefined
-              : [
-                  {
-                    type: "function",
-                    function: {
-                      name: tool.name,
-                      description: tool.description,
-                      parameters: tool.parameters,
+        let requestSignal;
+        let res;
+        for (let attempt = 0; ; attempt++) {
+          requestSignal = AbortSignal.any([
+            turn.signal,
+            AbortSignal.timeout(this.timeout ?? 90000),
+          ]);
+          const modelStart = performance.now();
+          let failed = null;
+          res = await this.request(endpoint, {
+            method: "POST",
+            redirect: "error",
+            signal: requestSignal,
+            headers: {
+              ...(this.key ? { Authorization: "Bearer " + this.key } : {}),
+              "Content-Type": "application/json",
+              ...this.constructor.headers,
+            },
+            body: JSON.stringify({
+              model: this.model,
+              ...(this.constructor.stream ? { stream: true } : {}),
+              messages,
+              tools: dialogue
+                ? undefined
+                : [
+                    {
+                      type: "function",
+                      function: {
+                        name: tool.name,
+                        description: tool.description,
+                        parameters: tool.parameters,
+                      },
                     },
-                  },
-                ],
-            ...this.options?.(),
-          }),
-        }).catch((e) => {
-          const modelMs = Math.round(performance.now() - modelStart);
+                  ],
+              ...this.options?.(),
+            }),
+          }).catch((e) => {
+            const modelMs = Math.round(performance.now() - modelStart);
+            screenDebug(
+              "model:",
+              this.constructor.label,
+              "failed after",
+              modelMs + "ms",
+            );
+            failed = e;
+            return null;
+          });
+          if (turn.signal.aborted) return;
           screenDebug(
-            "model:",
-            this.constructor.label,
-            "failed after",
-            modelMs + "ms",
+            "step",
+            i,
+            "capMs",
+            Math.round(capMs),
+            "modelMs",
+            Math.round(performance.now() - modelStart),
           );
-          throw Error(this.failure(e));
-        });
-        screenDebug(
-          "step",
-          i,
-          "capMs",
-          Math.round(capMs),
-          "modelMs",
-          Math.round(performance.now() - modelStart),
-        );
-        if (!res.ok)
-          throw Error(
-            {
-              401: "Check your " + label + " API key.",
-              402: label + " needs more credits.",
-              429: label + " rate limit reached. Try again shortly.",
-            }[res.status] ||
-              label + " returned " + res.status + ". Check model availability.",
+          if (!failed && res.ok) break;
+          const wait = retryWait(failed, res, attempt, this.random);
+          if (wait == null) {
+            if (failed) throw Error(this.failure(failed));
+            throw Error(httpFailure(label, res.status));
+          }
+          res?.body?.cancel?.().catch?.(() => {});
+          const retrying = "{provider} is busy. Trying again ({n}/{max})…";
+          const values = { provider: label, n: attempt + 1, max: RETRIES };
+          this.status(
+            this.tr?.(retrying, values) ??
+              retrying.replace(/\{(\w+)\}/g, (_, k) => values[k]),
           );
+          await (this.wait ?? sleep)(wait, turn.signal);
+          if (turn.signal.aborted) return;
+        }
         const message = await readMessage(
           res,
           requestSignal,
@@ -333,10 +440,14 @@ class ChatCompletions {
         const result = await this.act(steps);
         if (turn.signal.aborted) return;
         messages.at(-1).content.splice(1);
+        // Advice only: the next screen decides. Repeating once more stops.
+        const reminder = repeats
+          ? " Note: these were the same actions as your last step. Check the new screen to see whether they worked before sending them again. If the task is done, answer instead."
+          : "";
         messages.push(message, {
           role: "tool",
           tool_call_id: call.id,
-          content: result || "Executed",
+          content: (result || "Executed") + reminder,
         });
       }
       throw Error(`Paused after ${limit} steps.`);
@@ -393,3 +504,5 @@ class ChatCompletions {
 }
 module.exports = ChatCompletions;
 module.exports.maxSteps = maxSteps;
+module.exports.taskMinutes = taskMinutes;
+module.exports.retryDelay = retryDelay;

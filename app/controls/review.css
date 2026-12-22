@@ -79,3 +79,13 @@ kbd {
 button:hover {
   filter: brightness(120%);
 }
+#rememberRow {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 8px;
+  color: #d5deee;
+}
+#rememberRow[hidden] {
+  display: none;
+}

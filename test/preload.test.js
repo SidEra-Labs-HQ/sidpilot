@@ -122,5 +122,6 @@ test("approval waits for the preview and ignores synthetic clicks", async () => 
   elements.allow.onclick({ isTrusted: false });
   assert.deepEqual(sent, [["sidpilot:painted"]]);
   elements.allow.onclick({ isTrusted: true });
-  assert.deepEqual(sent.at(-1), ["sidpilot:review", true]);
+  // No "remember" box was offered, so it can't be sent as ticked.
+  assert.deepEqual(sent.at(-1), ["sidpilot:review", true, false]);
 });

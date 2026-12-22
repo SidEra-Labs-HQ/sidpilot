@@ -241,6 +241,35 @@ function renderCommands() {
   );
   resizeBar();
 }
+function renderApps() {
+  const apps = prefs.appAccess || [];
+  const list = $("appAccessList");
+  list.replaceChildren(
+    ...apps.map((id) =>
+      el(
+        "div",
+        { className: "memory" },
+        el("span", {
+          className: "memoryText",
+          textContent: id.replace(/\.exe$/, ""),
+        }),
+        el("button", {
+          type: "button",
+          textContent: tr("Forget"),
+          onclick: async () => {
+            prefs.appAccess = await sky.invoke("forgetApp", id);
+            renderApps();
+          },
+        }),
+      ),
+    ),
+  );
+  if (!apps.length)
+    list.replaceChildren(
+      el("p", { className: "memoryText", textContent: tr("None yet.") }),
+    );
+  resizeBar();
+}
 $("commandAdd").onclick = () => {
   const say = $("commandSay").value.trim();
   const run = $("commandDo").value.trim();
@@ -348,6 +377,9 @@ async function renderMemories() {
     if (on && !$("dictationHotkey").value)
       $("dictationHotkey").value = "ctrl+alt+d";
   };
+
+  $("actionCueRow").hidden = prefs.platform !== "win32";
+  $("actionCue").checked = prefs.actionCue !== false;
 
   // Spoken replies (Windows speech)
   $("spokenRepliesRow").hidden = prefs.platform !== "win32";
@@ -990,6 +1022,7 @@ async function openSettings(saved, reconnect = false) {
   customCommands = (prefs.customCommands || []).map((c) => ({ ...c }));
   renderCommands();
   $("reviewMode").value = prefs.reviewMode;
+  renderApps();
   $("autoListen").checked = prefs.autoListen;
   $("memoriesEnabled").checked = !!prefs.memories?.enabled;
   $("memoriesShare").checked = !!prefs.shareMemories;
@@ -1088,6 +1121,7 @@ async function save(listen) {
       dictationVocabulary: vocabulary,
       spokenReplies:
         !$("spokenRepliesRow").hidden && $("spokenReplies").checked,
+      actionCue: $("actionCueRow").hidden || $("actionCue").checked,
       autoListen: canSpeak() && $("autoListen").checked && (!first || start),
     });
     applyLanguage(prefs);

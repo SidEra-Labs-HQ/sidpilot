@@ -105,10 +105,13 @@ const { closeLabelWorker } = require("./pointing");
 const { isWorkflow, managesWorkflows, workflow } = require("./workflows");
 const {
   approve,
+  askApp,
   patchMatches,
   reviewing,
   reviewCount,
 } = require("./controls/review");
+const { AppAccess, appId, cleanApps } = require("./app-access");
+const { ActionCue } = require("./action-cue");
 const { paste } = require("./paste");
 const { portalDisplay, portalSource } = require("./gnome");
 const { Login, LOGIN_FLAG } = require("./login");
@@ -126,6 +129,7 @@ const tr = (text, values) => translate(locale, text, values);
 const { TaskQueue, queuedText, correctionText } = require("./task-queue");
 const { teachRequest, teachPrompt, teachCheck } = require("./teach");
 const { actionSpeed, speedName, settle } = require("./action-speed");
+const { findAppWindow } = require("./app-windows");
 const { pickDisplay, currentDisplay, screenChoice } = require("./displays");
 const {
   withoutName,
@@ -313,6 +317,9 @@ const guard = new Guard({
     const allowed = await approve(proposal, tr, {
       locale,
       display: shared(),
+      // GNOME shares one chosen screen; elsewhere ask on every screen,
+      // since the person may be looking at any of them.
+      displays: driver.gnome ? undefined : screen.getAllDisplays?.(),
       globalKeys: !driver.gnome,
       onVisible: (visible) => {
         ui("review", visible);
@@ -346,6 +353,35 @@ const guard = new Guard({
   },
   reviewMode: () => config.reviewMode || "all",
   patchMatches,
+});
+// Border and pointer on the window SidPilot is about to use (Windows).
+const cue = new ActionCue({
+  BrowserWindow,
+  enabled: () => process.platform === "win32" && config.actionCue !== false,
+});
+// Ask before the first input to each app in a task. Saved apps are listed
+// in Settings, where they can be forgotten.
+const appAccess = new AppAccess({
+  remembered: () => config.appAccess ?? [],
+  remember: (id) => {
+    const next = {
+      ...config,
+      appAccess: cleanApps([...(config.appAccess ?? []), id]),
+    };
+    fs.writeFileSync(configPath, JSON.stringify(next), { mode: 0o600 });
+    config = next;
+  },
+  ask: ({ label, remember, signal }) =>
+    askApp({ label, remember, signal }, tr, {
+      locale,
+      display: shared(),
+      displays: driver.gnome ? undefined : screen.getAllDisplays?.(),
+      globalKeys: !driver.gnome,
+      onVisible: (visible) => {
+        ui("review", visible);
+        visibility.review(visible);
+      },
+    }),
 });
 const numbers = new Numbers({
   guard,
@@ -402,6 +438,17 @@ setupHandler("pointerMode", (_, mode) => {
   fs.writeFileSync(configPath, JSON.stringify(next), { mode: 0o600 });
   config = next;
 });
+// Settings can only forget a saved app, never add one: only the review
+// panel's "Remember for this app" saves an app.
+setupHandler("forgetApp", (_, id) => {
+  const next = {
+    ...config,
+    appAccess: cleanApps(config.appAccess).filter((app) => app !== id),
+  };
+  fs.writeFileSync(configPath, JSON.stringify(next), { mode: 0o600 });
+  config = next;
+  return next.appAccess;
+});
 setupHandler("startAtLogin", (_, enabled) => {
   if (typeof enabled !== "boolean") throw Error("Choose on or off.");
   login.set(enabled);
@@ -444,6 +491,8 @@ function settings() {
     assistantName: cleanName(config.assistantName),
     customCommands: cleanCommands(config.customCommands),
     reviewMode: config.reviewMode || "all",
+    appAccess: cleanApps(config.appAccess),
+    actionCue: config.actionCue !== false,
     shareControls: config.shareControls === true,
     pointerMode: pointerMode(config.pointerMode),
     speed: config.speed || "",
@@ -633,6 +682,8 @@ function clearOverlay() {
 function cancel() {
   // Whisper interrupts at speech onset, before we know the next command.
   guard.reset(numbers.active);
+  appAccess.reset();
+  cue.hide();
   disarm();
   epoch++;
   ui("cancel");
@@ -692,6 +743,8 @@ function finish(message) {
   else if (guard.unverified)
     message = tr("No visible change. Check the result before continuing.");
   guard.reset(numbers.active);
+  appAccess.reset();
+  cue.hide();
   visibility?.restore();
   tray?.setToolTip(voice ? listeningTip() : "SidPilot");
   disarm();
@@ -827,6 +880,12 @@ async function openProgram(name) {
     return;
   }
   if (linux) return driver.launch(name);
+  // Bring back the app's window if it's already open, even minimized,
+  // instead of starting another copy. macOS "open -a" already does this.
+  if (process.platform === "win32" && driver.listWindows) {
+    const open = findAppWindow(name, driver.listWindows());
+    if (open) return void driver.restoreWindow(open.handle);
+  }
   if (process.platform === "win32" && windowsApps.includes(name))
     return openWindowsApp(name);
   const target = programs[name][mac ? 0 : 1];
@@ -962,10 +1021,49 @@ async function execute(steps, localOnly, resolveStep) {
       if (process.platform === "win32" && driver.active() !== target)
         throw Error(tr("Paused · The target changed. Ask again."));
     };
+    // Per-app permission (Windows): the first click or keystroke into an app
+    // during a task waits for the person to allow that app.
+    let app = null,
+      appWindow = null;
+    // Saved workflows and built-in commands are the person's own requests.
+    if (
+      agent &&
+      !localOnly &&
+      !resolveStep &&
+      process.platform === "win32" &&
+      driver.windowFile &&
+      (pointerInput || a === "type" || a === "press")
+    ) {
+      const window = (appWindow =
+        target ??
+        (s.x != null && !compositor
+          ? driver.windowAt(
+              screen.dipToScreenPoint(toScreenPoint(bounds, s.x, s.y)),
+            )
+          : driver.active()));
+      app = driver.windowFile(window);
+      if (!appAccess.allows(app)) {
+        await appAccess.check(app, signal);
+        if (token !== epoch) throw Error("Cancelled");
+        // Answering the panel moves the pointer. That isn't a takeover.
+        await check(true);
+      }
+    }
     const before = localOnly
       ? {}
       : await guard.before(s, check, { requireReview: !!resolveStep });
     if (token !== epoch) throw Error("Cancelled");
+    if (appWindow && driver.windowRect) {
+      const rect = driver.windowRect(appWindow);
+      if (rect) {
+        const area = screen.screenToDipRect(null, rect);
+        const point =
+          pointerInput && s.x != null ? toScreenPoint(bounds, s.x, s.y) : null;
+        cue
+          .show(area, point, screen.getDisplayMatching(area).bounds)
+          .catch(() => {});
+      }
+    }
     if (agent && !resolveStep && taskLog.length < 40)
       taskLog.push({
         action: a,
@@ -1082,6 +1180,14 @@ async function execute(steps, localOnly, resolveStep) {
         if (process.platform === "win32")
           alignWindowsPointer(last, current, screen, driver.move, mode);
       }
+      // The click must land in the app that was allowed.
+      if (
+        app != null &&
+        appId(
+          driver.windowFile(driver.windowAt(screen.dipToScreenPoint(last))),
+        ) !== appId(app)
+      )
+        throw Error(tr("Paused · The target changed. Ask again."));
       await driver.click(
         last,
         a === "right_click" ? "right" : "left",
@@ -1417,6 +1523,7 @@ setupHandler("save", (_, prefs) => {
     next.dictationVocabulary = prefs.dictationVocabulary;
   if (typeof prefs.spokenReplies === "boolean")
     next.spokenReplies = prefs.spokenReplies;
+  if (typeof prefs.actionCue === "boolean") next.actionCue = prefs.actionCue;
   if (typeof prefs.actionSpeed === "string")
     next.actionSpeed = speedName({ actionSpeed: prefs.actionSpeed });
   if (typeof prefs.screen === "string")
@@ -2211,6 +2318,7 @@ function windowFor(file, options) {
   return win;
 }
 function cleanup() {
+  cue.dispose();
   island?.dispose();
   island = null;
   smallServer?.stop();
@@ -2219,6 +2327,8 @@ function cleanup() {
   visionServer = null;
   numbers.clear();
   guard.reset();
+  appAccess.reset();
+  cue.hide();
   epoch++;
   disarm();
   stopActiveWatch?.();

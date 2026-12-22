@@ -46,7 +46,7 @@ test("Nemotron gets the model, image, tool and /no_think", async () => {
       assert.equal(options.redirect, "error");
       assert.equal(options.headers.Authorization, "Bearer " + key);
       const body = JSON.parse(options.body);
-      assert.equal(body.model, "nvidia/nemotron-nano-12b-v2-vl");
+      assert.equal(body.model, "nvidia/nemotron-3.5-super-vl-120b-a12b");
       assert.equal(body.stream, true);
       assert.equal(body.max_tokens, 1024);
       assert.match(body.messages[0].content, /^\/no_think\n/);
@@ -99,13 +99,28 @@ test("Nemotron tool calls run the validated steps", async () => {
 
 test("NVIDIA failures name NVIDIA", async () => {
   const errors = [];
-  for (const status of [401, 429, 500])
+  for (const status of [401, 429, 500, 503, 410, 404, 418])
     await client(async () => ({ ok: false, status }), {
       error: (message) => errors.push(message),
     }).ask("What is this?");
   assert.match(errors[0], /NVIDIA Nemotron API key/);
   assert.match(errors[1], /NVIDIA Nemotron rate limit/);
-  assert.match(errors[2], /NVIDIA Nemotron returned 500/);
+  // A busy or down service is temporary, so say to try again, not to change models.
+  assert.equal(
+    errors[2],
+    "NVIDIA Nemotron is busy or down right now (500). Try again in a minute.",
+  );
+  assert.match(errors[3], /busy or down right now \(503\)/);
+  // A retired model needs a different model, not a retry.
+  assert.equal(
+    errors[4],
+    "NVIDIA Nemotron no longer offers this model (410). Choose another model in Settings.",
+  );
+  assert.match(errors[5], /no longer offers this model \(404\)/);
+  assert.equal(
+    errors[6],
+    "NVIDIA Nemotron returned 418. Check model availability.",
+  );
 });
 
 test("model list keeps only Nemotron vision models and sends the key", async () => {

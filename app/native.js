@@ -124,6 +124,126 @@ function windows() {
   const className = lib.func(
     "int GetClassNameW(void *, _Out_ uint16_t *, int)",
   );
+  // Top-level windows, so "open Notepad" can bring back one already open.
+  const nextWindow = lib.func(
+    "void *FindWindowExW(void *, void *, void *, void *)",
+  );
+  const visible = lib.func("int IsWindowVisible(void *)");
+  const minimized = lib.func("int IsIconic(void *)");
+  const owner = lib.func("void *GetWindow(void *, uint32_t)");
+  const style = lib.func("intptr_t GetWindowLongPtrW(void *, int)");
+  const titleOf = lib.func("int GetWindowTextW(void *, _Out_ uint16_t *, int)");
+  const pidOf = lib.func(
+    "uint32_t GetWindowThreadProcessId(void *, _Out_ uint32_t *)",
+  );
+  const showWindow = lib.func("int ShowWindow(void *, int)");
+  // The app under a click, for per-app permission.
+  // POINT is 8 bytes, passed by value in one register on x64: y high, x low.
+  const fromPoint = lib.func("void *WindowFromPoint(int64_t)");
+  const ancestor = lib.func("void *GetAncestor(void *, uint32_t)");
+  const coreClass = Buffer.from("Windows.UI.Core.CoreWindow\0", "utf16le");
+  const kernel = ffi.load("kernel32.dll");
+  const openProcess = kernel.func("void *OpenProcess(uint32_t, int, uint32_t)");
+  const closeHandle = kernel.func("int CloseHandle(void *)");
+  const imageName = kernel.func(
+    "int QueryFullProcessImageNameW(void *, uint32_t, _Out_ uint16_t *, _Inout_ uint32_t *)",
+  );
+  const dwm = ffi.load("dwmapi.dll");
+  const dwmAttribute = dwm.func(
+    "int DwmGetWindowAttribute(void *, uint32_t, _Out_ int *, uint32_t)",
+  );
+  // The visible frame, without the invisible resize border.
+  const dwmBuffer = dwm.func("DwmGetWindowAttribute", "int", [
+    "void *",
+    "uint32_t",
+    "void *",
+    "uint32_t",
+  ]);
+  const text = (read, window, size = 256) => {
+    const b = Buffer.alloc(size * 2);
+    const n = read(window, b, size);
+    return b.toString("utf16le", 0, Math.max(0, n) * 2);
+  };
+  function processFile(pid) {
+    // Limited query rights work for other users' and elevated processes too.
+    const handle = openProcess(0x1000, 0, pid);
+    if (!handle) return "";
+    try {
+      const b = Buffer.alloc(1040);
+      const size = [520];
+      return imageName(handle, 0, b, size)
+        ? b.toString("utf16le", 0, size[0] * 2)
+        : "";
+    } finally {
+      closeHandle(handle);
+    }
+  }
+  function listWindows() {
+    const files = new Map();
+    const list = [];
+    for (let w = nextWindow(null, null, null, null); w;) {
+      if (visible(w)) {
+        const pid = [0];
+        pidOf(w, pid);
+        if (!files.has(pid[0])) files.set(pid[0], processFile(pid[0]));
+        const cloaked = [0];
+        dwmAttribute(w, 14, cloaked, 4);
+        list.push({
+          handle: w,
+          exe: files.get(pid[0]),
+          title: text(titleOf, w),
+          className: text(className, w),
+          minimized: !!minimized(w),
+          cloaked: cloaked[0] !== 0,
+          owned: !!owner(w, 4),
+          tool: (Number(style(w, -20)) & 0x80) !== 0,
+        });
+      }
+      w = nextWindow(null, w, null, null);
+    }
+    return list;
+  }
+  // The program behind a window. Store apps draw inside
+  // ApplicationFrameHost, so name the app's own process instead.
+  function windowFile(window) {
+    if (!window) return "";
+    const pid = [0];
+    pidOf(window, pid);
+    let file = processFile(pid[0]);
+    if (/[\\/]applicationframehost\.exe$/i.test(file)) {
+      const core = nextWindow(window, null, coreClass, null);
+      if (core) {
+        const inner = [0];
+        pidOf(core, inner);
+        file = processFile(inner[0]) || file;
+      }
+    }
+    return file;
+  }
+  // A window's visible frame in physical pixels, or null.
+  function windowRect(window) {
+    if (!window) return null;
+    const b = Buffer.alloc(16);
+    if (dwmBuffer(window, 9, b, 16) !== 0) return null;
+    const [left, top, right, bottom] = [0, 4, 8, 12].map((i) =>
+      b.readInt32LE(i),
+    );
+    return { x: left, y: top, width: right - left, height: bottom - top };
+  }
+  // The top-level window at a physical screen point.
+  function windowAt({ x, y }) {
+    const packed = BigInt.asIntN(
+      64,
+      (BigInt(Math.round(y)) << 32n) | (BigInt(Math.round(x)) & 0xffffffffn),
+    );
+    const w = fromPoint(packed);
+    return w ? ancestor(w, 2) : null;
+  }
+  function restoreWindow(window) {
+    if (minimized(window)) showWindow(window, 9);
+    focus(window);
+    return active() === window;
+  }
   // Page Up through the arrows and Delete share scan codes with the keypad.
   // Without the extended flag, Num Lock makes Windows release Shift around them.
   const extended = new Set([33, 34, 35, 36, 37, 38, 39, 40, 46]);
@@ -140,6 +260,11 @@ function windows() {
   return {
     active,
     focus,
+    listWindows,
+    restoreWindow,
+    windowFile,
+    windowAt,
+    windowRect,
     // The window class name, e.g. to confirm the Start menu is in front.
     windowClass(window) {
       const b = Buffer.alloc(512);

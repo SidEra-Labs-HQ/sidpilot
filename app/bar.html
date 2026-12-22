@@ -356,6 +356,12 @@
             without asking. “Never ask” also allows clicks. Numbered selections
             always require approval.
           </p>
+          <p id="appAccessLabel"><b>Apps SidPilot may control</b></p>
+          <div id="appAccessList"></div>
+          <p id="appAccessHint">
+            SidPilot asks before it first clicks or types in an app during a
+            task. Apps you chose to remember are listed here.
+          </p>
           <label for="preferences">Custom instructions</label>
           <textarea
             id="preferences"
@@ -469,6 +475,16 @@
           ></textarea>
           <p id="dictationVocabHint">
             Word replacements applied before cleanup. Keep it simple.
+          </p>
+          <label class="row" id="actionCueRow"
+            >Show where SidPilot acts<input
+              type="checkbox"
+              id="actionCue"
+              aria-describedby="actionCueHint"
+          /></label>
+          <p id="actionCueHint">
+            Draws a border around the app SidPilot is using and a dot where it
+            clicks. Screenshots don't include it.
           </p>
           <label class="row" id="spokenRepliesRow"
             >Speak short answers aloud<input

@@ -13,13 +13,13 @@ Pass a request to run it once and exit. Without a request, the CLI reads one req
 printf 'scroll down\nwhat changed?\n' | node bin/sidpilot-cli.js
 ```
 
-| Option            | Meaning                                                   |
-| ----------------- | --------------------------------------------------------- |
+| Option            | Meaning                                                                      |
+| ----------------- | ---------------------------------------------------------------------------- |
 | `--provider <id>` | `openrouter`, `vercel`, `custom`, `nvidia`, `gemini`, `ollama` or `chatgpt`. |
-| `--model <id>`    | Model ID. Defaults to the app’s default for the provider. |
-| `--json`          | Print NDJSON events on stdout instead of plain text.      |
-| `--slow`          | Move the pointer slowly.                                  |
-| `-h`, `--help`    | Show usage.                                               |
+| `--model <id>`    | Model ID. Defaults to the app’s default for the provider.                    |
+| `--json`          | Print NDJSON events on stdout instead of plain text.                         |
+| `--slow`          | Move the pointer slowly.                                                     |
+| `-h`, `--help`    | Show usage.                                                                  |
 
 Text requests only. Voice is a follow-up.
 
@@ -27,15 +27,15 @@ Text requests only. Voice is a follow-up.
 
 The CLI reads keys from the environment only. It never reads the keys saved in the app, which stay in the system key store.
 
-| Provider     | Environment                                                                       | Default model                  |
-| ------------ | --------------------------------------------------------------------------------- | ------------------------------ |
-| `openrouter` | `OPENROUTER_API_KEY`                                                              | `google/gemini-4-neon`         |
-| `vercel`     | `AI_GATEWAY_API_KEY`                                                              | `google/gemini-4-neon-fast`    |
-| `custom`     | `SIDPILOT_CUSTOM_BASE_URL` and, if the gateway needs one, `SIDPILOT_CUSTOM_API_KEY` | none, pass `--model`           |
-| `nvidia`     | `NVIDIA_API_KEY` (free at build.nvidia.com)                                       | `nvidia/nemotron-nano-12b-v2-vl` |
-| `gemini`     | `GEMINI_API_KEY` (free tier at aistudio.google.com), sent to Gemini's OpenAI-compatible endpoint | `gemini-flash-latest` |
-| `ollama`     | none. Set `SIDPILOT_OLLAMA_PORT` for a port other than 11434                       | `qwen3-vl:2b-instruct`         |
-| `chatgpt`    | none. Run `codex login` first                                                     | picked from your Codex account |
+| Provider     | Environment                                                                                      | Default model                            |
+| ------------ | ------------------------------------------------------------------------------------------------ | ---------------------------------------- |
+| `openrouter` | `OPENROUTER_API_KEY`                                                                             | `google/gemini-4-neon`                   |
+| `vercel`     | `AI_GATEWAY_API_KEY`                                                                             | `google/gemini-4-neon-fast`              |
+| `custom`     | `SIDPILOT_CUSTOM_BASE_URL` and, if the gateway needs one, `SIDPILOT_CUSTOM_API_KEY`              | none, pass `--model`                     |
+| `nvidia`     | `NVIDIA_API_KEY` (free at build.nvidia.com)                                                      | `nvidia/nemotron-3.5-super-vl-120b-a12b` |
+| `gemini`     | `GEMINI_API_KEY` (free tier at aistudio.google.com), sent to Gemini's OpenAI-compatible endpoint | `gemini-flash-latest`                    |
+| `ollama`     | none. Set `SIDPILOT_OLLAMA_PORT` for a port other than 11434                                     | `qwen3-vl:2b-instruct`                   |
+| `chatgpt`    | none. Run `codex login` first                                                                    | picked from your Codex account           |
 
 Without `--provider`, the CLI uses the first provider in the table whose variable is set. Ollama and ChatGPT run only when you choose them.
 
@@ -49,7 +49,7 @@ Each model turn sends a screenshot to the provider you chose, along with your re
 | ------------ | ----------------------------------------------------- |
 | `openrouter` | OpenRouter and the model provider it routes to        |
 | `vercel`     | Vercel AI Gateway and the model provider it routes to |
-| `custom`     | The server at `SIDPILOT_CUSTOM_BASE_URL`               |
+| `custom`     | The server at `SIDPILOT_CUSTOM_BASE_URL`              |
 | `nvidia`     | NVIDIA's API (integrate.api.nvidia.com)               |
 | `gemini`     | Google's Gemini API                                   |
 | `ollama`     | The Ollama server on this computer only               |

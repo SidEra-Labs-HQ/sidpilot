@@ -13,8 +13,10 @@ ipcRenderer.once("proposal", async (_, data) => {
     "allow",
     "cancel",
     "note",
+    "remember",
   ])
-    document.getElementById(key).textContent = data[key];
+    document.getElementById(key).textContent = data[key] ?? "";
+  document.getElementById("rememberRow").hidden = !data.remember;
   if (data.picture) {
     const image = document.getElementById("preview");
     image.src = data.picture;
@@ -46,7 +48,10 @@ ipcRenderer.once("proposal", async (_, data) => {
   ipcRenderer.send("sidpilot:painted");
   for (const id of ["allow", "cancel"]) {
     document.getElementById(id).onclick = (event) => {
-      if (event.isTrusted) ipcRenderer.send("sidpilot:review", id === "allow");
+      if (!event.isTrusted) return;
+      const remember =
+        !!data.remember && document.getElementById("rememberBox").checked;
+      ipcRenderer.send("sidpilot:review", id === "allow", remember);
     };
   }
 });
