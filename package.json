@@ -1,7 +1,7 @@
 {
   "name": "sidpilot",
   "productName": "SidPilot",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "description": "Control your desktop by voice or text",
   "author": "SidEra Labs and SidPilot contributors, based on Opensky by Saad Kamal and Opensky contributors",
