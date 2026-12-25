@@ -13,6 +13,16 @@ Gemini connections (see [What SidEra Labs changed](#what-sidera-labs-changed)).
 [Download](#download) · [Quick start](#quick-start) · [Connections](#choose-a-connection) · [Command line](docs/cli.md) ·
 [Test a model](#grade-a-model-on-several-prompts) · [Security and privacy](SECURITY.md) · [Limits](#limits)
 
+## Screenshots
+
+The island at the top of the screen: a timer, a shopping list and a page summary.
+
+![SidPilot's island showing a ten minute timer, a shopping list with milk, eggs and basil, and a page summary with key points](docs/screenshots/island.png)
+
+Settings → Permissions, where each kind of access is checked on your computer:
+
+<img src="docs/screenshots/permissions.png" width="520" alt="SidPilot settings, Permissions tab: desktop control is ready, with test buttons for screen capture and microphone">
+
 ## Download
 
 On Windows 10 or 11 (x64), download `SidPilot-<version>-win-x64-Setup.exe` from the
